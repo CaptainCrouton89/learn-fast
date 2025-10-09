@@ -32,9 +32,29 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
 
 # vercel
 .vercel
+
+# Supabase
+.branches
+.temp
+.env.keys
+
+# Secrets and credentials
+*.key
+*.pem
+*.p12
+*.pfx
+credentials.json
+secrets.json
+service-account*.json
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
 
 # typescript
 *.tsbuildinfo
