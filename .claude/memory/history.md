@@ -1,7 +1,49 @@
 ---
 created: 2025-10-09T22:16:40.064Z
-last_updated: 2025-10-09T22:42:50.554Z
+last_updated: 2025-10-09T22:52:08.216Z
 ---
+## 2025-10-09: investigated email confirmation issue with supabase auth
+
+- analyzed supabase remote logs showing user_repeated_signup events
+  - user attempting to sign up with already registered email (rhyneer.silas@gmail.com)
+  - signup requests completing successfully (200 status) but no emails sent
+  - identified cause: repeated signup attempts for existing unconfirmed user
+- reviewed supabase-nextjs-auth-llm-ref.md documentation
+  - confirmed PKCE flow requirements for email confirmation
+  - verified email template should use token_hash parameter
+  - noted email prefetch issues can consume confirmation tokens
+- identified root cause of missing emails
+  - supabase doesn't resend confirmation emails for already-registered users
+  - user needs to either confirm existing account or use password recovery
+  - suggested checking supabase dashboard for user confirmation status
+
+## 2025-10-09: implemented custom blue/coral theme system with shadcn/ui component migration
+
+- created comprehensive blue/coral color system in src/app/globals.css
+  - defined OKLCH color palette with ocean blue primary (240° hue) and vibrant coral accent (25° hue)
+  - implemented light/dark mode variants with consistent hue relationships
+  - added custom shadows with blue/coral tints for depth hierarchy
+  - increased border radius to 1rem for modern, differentiated aesthetic
+  - created utility classes: glassmorphism effects, gradient backgrounds, hover-lift animations
+- migrated authentication pages to shadcn/ui components in src/app/login/page.tsx
+  - replaced native form elements with Card, Input, Label, Button, Alert components
+  - applied custom shadow-custom-lg class for enhanced depth
+  - maintained authentication logic (sign up/sign in toggle, Supabase integration)
+  - improved accessibility with proper Label associations and Button variants
+- updated home page with shadcn/ui components in src/app/page.tsx
+  - replaced conditional rendering with Badge and Button components
+  - added asChild pattern for Next.js Link integration
+  - applied consistent sizing (size='lg') across interactive elements
+- enhanced private page with nested card layout in src/app/private/page.tsx
+  - implemented Card-based layout with Header/Content/Footer structure
+  - added Separator component for visual hierarchy
+  - created nested Card for user information display with muted background
+  - integrated LogoutButton component in footer
+- added cursor-pointer styling to Button component in src/components/LogoutButton.tsx
+  - ensured interactive elements have proper cursor feedback
+  - maintained destructive variant for logout action
+  - preserved loading state handling
+
 ## 2025-10-09: debugged supabase email authentication confirmation flow
 
 - investigated email confirmation authentication issue

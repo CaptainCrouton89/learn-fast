@@ -1,5 +1,7 @@
 import { createClient } from '@/utils/supabase/server';
 import Link from 'next/link';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 
 export default async function Home() {
   const supabase = await createClient();
@@ -17,30 +19,28 @@ export default async function Home() {
 
         {user ? (
           <div className="space-y-6 text-center">
-            <div className="inline-block rounded-full bg-green-100 px-6 py-3 text-green-800">
+            <Badge variant="secondary" className="text-base px-6 py-3">
               ✓ Signed in as {user.email}
-            </div>
+            </Badge>
             <div className="flex gap-4 justify-center">
-              <Link
-                href="/private"
-                className="rounded-md bg-blue-600 px-6 py-3 text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-              >
-                Go to Private Page
-              </Link>
+              <Button asChild size="lg">
+                <Link href="/private">
+                  Go to Private Page
+                </Link>
+              </Button>
             </div>
           </div>
         ) : (
           <div className="space-y-6 text-center">
-            <p className="text-gray-600">
+            <p className="text-muted-foreground">
               Sign in to access protected content
             </p>
             <div className="flex gap-4 justify-center">
-              <Link
-                href="/login"
-                className="rounded-md bg-blue-600 px-6 py-3 text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-              >
-                Sign In / Sign Up
-              </Link>
+              <Button asChild size="lg">
+                <Link href="/login">
+                  Sign In / Sign Up
+                </Link>
+              </Button>
             </div>
           </div>
         )}
