@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "sql": {
+      "command": "node",
+      "args": ["/Users/silasrhyneer/Code/MCP/sql/dist/index.js"],
+      "env": {
+        "SUPABASE_CONNECTION_STRING": "postgresql://postgres:5J8hUKkRdHE26nX%23@db.rxullwfpnywbznkhuqva.supabase.co:5432/postgres",
+        "SUPABASE_URL": "https://rxullwfpnywbznkhuqva.supabase.co",
+        "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ4dWxsd2Zwbnl3Ynpua2h1cXZhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjAwNDczMjAsImV4cCI6MjA3NTYyMzMyMH0.IBbNYxVS2cH4ssLFgQ-0QC9w2DhSewhT-xrwdsfTC5c",
+        "SUPABASE_SERVICE_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ4dWxsd2Zwbnl3Ynpua2h1cXZhIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2MDA0NzMyMCwiZXhwIjoyMDc1NjIzMzIwfQ.lcY1JcxN5r8fmW6tvByderJbxh62TaNn3XVF8_G89C0",
+        "ENABLED_TOOLS": "execute-sql,describe-table,describe-functions,list-tables,get-function-definition,upload-file,delete-file,list-files,download-file,create-bucket,delete-bucket,move-file,copy-file,generate-signed-url,get-file-info,list-buckets,empty-bucket"
+      }
+    }
+  }
+}
