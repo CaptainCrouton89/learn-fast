@@ -1,7 +1,95 @@
 ---
 created: 2025-10-09T22:16:40.064Z
-last_updated: 2025-10-10T04:11:46.864Z
+last_updated: 2025-10-10T05:03:22.118Z
 ---
+## 2025-10-10: fixed streaming architecture and progress tracker bug
+
+- refactored AI streaming from streamObject to streamText for question/answer flow
+  - updated src/lib/learning/comprehension-evaluator.ts to use generateObject for structured evaluation output
+  - changed question streaming to use streamText pattern per Vercel AI SDK best practices
+  - maintained generateObject for answer evaluation (structured output needed)
+- fixed progress tracker bug at src/lib/learning/progress-tracker.ts:102
+  - resolved TypeError: Cannot read properties of undefined (reading 'push')
+  - bug occurred when performanceMetrics.comprehension_scores was undefined
+  - happened during answer submission via POST /api/courses/[courseId]/learn
+- improved API route patterns across src/app/api/
+  - updated src/app/api/courses/[courseId]/learn/route.ts with proper streaming
+  - refined src/app/api/courses/[courseId]/progress/route.ts
+  - updated src/app/api/courses/[courseId]/route.ts
+  - improved src/app/api/courses/generate/route.ts
+  - enhanced src/app/api/courses/route.ts
+- enhanced UI components and styling
+  - major updates to src/app/page.tsx (577 lines added)
+  - added new Tailwind styles to src/app/globals.css
+  - minor updates to src/components/courses/create-course-wizard.tsx
+- updated learning system modules
+  - enhanced src/lib/learning/phase-manager.ts
+  - improved src/lib/learning/question-selector.ts
+  - updated src/utils/supabase/server.ts authentication patterns
+
+## 2025-10-10: tested api endpoints and added api documentation
+
+- disabled authentication requirements for local development across all API routes
+  - modified src/app/api/courses/route.ts to skip auth in development
+  - modified src/app/api/courses/[courseId]/route.ts for local testing
+  - modified src/app/api/courses/[courseId]/learn/route.ts for local testing
+  - modified src/app/api/courses/[courseId]/progress/route.ts for local testing
+  - modified src/app/api/courses/generate/route.ts for local testing
+- tested learning api endpoints with server running
+  - verified course creation, retrieval, and learning flow
+  - identified authentication issues in local development
+  - restarted server after auth changes
+- created comprehensive api documentation
+  - added src/app/api/CLAUDE.md with links to testing guides
+  - created .docs/api-testing-guide.md with endpoint documentation and schemas
+  - documented common testing pitfalls and solutions
+- enhanced ui components and styling
+  - updated src/app/page.tsx with improved learning interface
+  - modified src/app/globals.css with new styles
+  - adjusted src/components/courses/create-course-wizard.tsx
+
+## 2025-10-10: redesigned landing page with comprehensive shadcn-based marketing experience
+
+- transformed src/app/page.tsx into full-featured marketing landing page
+  - hero section with gradient animations and CTA buttons
+  - features showcase with icon cards
+  - social proof section with testimonials
+  - pricing tiers with comparison features
+  - FAQ accordion section
+  - comprehensive footer with links
+- added custom animations and styling to src/app/globals.css
+  - gradient animations for hero section
+  - fade-in and slide-up animations
+- updated API routes for consistency
+  - src/app/api/courses/[courseId]/learn/route.ts
+  - src/app/api/courses/[courseId]/progress/route.ts
+  - src/app/api/courses/[courseId]/route.ts
+  - src/app/api/courses/generate/route.ts
+  - src/app/api/courses/route.ts
+- enhanced type safety in learning library modules
+  - src/lib/learning/comprehension-evaluator.ts
+  - src/lib/learning/phase-manager.ts
+  - src/lib/learning/question-selector.ts
+
+## 2025-10-10: investigated "Unknown phase: initialization" error
+
+- analyzed error occurring in question-selector.ts and comprehension-evaluator.ts
+  - error happens when new course is loaded with phase='initialization'
+  - code already handles 'initialization' phase in both files
+  - suggests server restart or build cache issue
+- traced data flow from database → frontend → API
+  - page.tsx passes progress.current_phase || 'initialization' as prop
+  - learning-canvas.tsx sends this as 'phase' parameter in API calls
+  - API route passes to selectNextQuestion() and evaluateAnswer()
+- identified root cause: code has fix but server may not have reloaded
+  - initialization phase handling added in recent changes
+  - phase-manager.ts shows initialization → high-level transition logic exists
+  - need to restart dev server to pick up changes
+
+## 2025-10-10: adjusted course creation progress bar timing
+
+- slowed progress bar in create-course-wizard.tsx:72 from +2/1000ms to +0.4/250ms for realistic 45s loading
+
 ## 2025-10-10: Compared learning system architectures between repos
 
 - Read investigation docs from learning-ai repo
@@ -158,91 +246,3 @@ last_updated: 2025-10-10T04:11:46.864Z
 - refactored src/components/learning/learning-canvas.tsx with major structural changes
   - 415 additions, 254 deletions across component implementation
   - resolved test failures in src/lib/learning/ directory
-
-## 2025-10-10: verified type safety in learning directory
-
-- checked for type errors in src/lib/learning/ directory
-  - ran TypeScript compiler with pnpm exec tsc --noEmit
-  - no type errors found in comprehension-evaluator.ts, phase-manager.ts, progress-tracker.ts, question-selector.ts, or sm2-scheduler.ts
-  - all files properly type-safe and following TypeScript strict mode
-
-## 2025-10-10: completed interactive learning system core implementation
-
-- implemented learning service layer with full functionality
-  - completed phase-manager.ts with phase transition logic and threshold checks
-  - completed question-selector.ts with question generation and selection algorithms
-  - completed comprehension-evaluator.ts with AI evaluation using gpt-4o-mini
-  - completed sm2-scheduler.ts with recordFlashcardAttempt() and position-based scheduling
-  - completed progress-tracker.ts with auto-save, metrics calculation, and topic progress tracking
-- created learning API route at src/app/api/courses/[courseId]/learn/route.ts
-  - implemented POST handler with get-question and submit-answer actions
-  - integrated question selection, AI evaluation, and progress auto-save
-  - added phase transition checks after each answer
-  - implemented streaming evaluation responses
-- created learning canvas component at src/components/learning/learning-canvas.tsx
-  - implemented useReducer with learningReducer state machine
-  - added question display, answer input, and evaluation feedback UI
-  - integrated with learning API for question fetching and answer submission
-  - handled all state transitions (idle → loading → question → evaluating → feedback)
-- updated learn page at src/app/(dashboard)/learn/[courseId]/page.tsx
-  - integrated LearningCanvas component
-  - added course and progress data loading from Supabase
-  - implemented server-side authentication checks
-- created dashboard layout at src/app/(dashboard)/layout.tsx
-  - added shared navigation header for dashboard pages
-  - included user dropdown menu with sign out functionality
-- fixed minor issues across codebase
-  - updated Supabase middleware.ts to use cookies().getAll()
-  - fixed dropdown-menu.tsx import path
-  - updated layout.tsx and login/page.tsx formatting
-
-## 2025-10-10: enhanced AI learning system with comprehensive testing infrastructure
-
-- created test files for all AI learning services
-  - src/lib/learning/comprehension-evaluator.test.ts - test different comprehension scenarios
-  - src/lib/learning/phase-manager.test.ts - test phase transitions and logic
-  - src/lib/learning/progress-tracker.test.ts - test progress calculations
-  - src/lib/learning/question-selector.test.ts - test question selection strategies
-  - src/lib/learning/sm2-scheduler.test.ts - test spaced repetition algorithm
-  - src/lib/learning/test-fixtures.ts - shared test data and utilities
-- refactored learning services to support testable AI prompts
-  - src/lib/learning/comprehension-evaluator.ts - exposed prompt generation for testing
-  - src/lib/learning/phase-manager.ts - improved phase transition logic with better state management
-  - src/lib/learning/progress-tracker.ts - enhanced progress calculations with detailed metrics
-  - src/lib/learning/question-selector.ts - refined question selection with priority scoring
-  - src/lib/learning/sm2-scheduler.ts - optimized SM-2 algorithm implementation
-- updated learning API and UI components
-  - src/app/api/courses/[courseId]/learn/route.ts - improved error handling and response structure
-  - src/app/(dashboard)/learn/[courseId]/page.tsx - enhanced learning interface
-  - src/components/learning/learning-canvas.tsx - created interactive learning component
-- fixed minor UI and configuration issues
-  - src/components/ui/dropdown-menu.tsx - type improvements
-  - src/app/layout.tsx - layout refinements
-  - src/utils/supabase/middleware.ts - middleware updates
-
-## 2025-10-10: analyzed conversation and file changes from previous session
-
-- reviewed conversation context
-  - identified user executed /clear, /mcp, and /exit commands
-  - confirmed no substantive feature requests or implementation work in conversation
-  - file changes reflect previous session work on learning system
-- analyzed file changes (12 files, 914 insertions, 470 deletions)
-  - learning library enhancements: comprehension-evaluator.ts, phase-manager.ts, progress-tracker.ts, question-selector.ts, sm2-scheduler.ts
-  - API route updates: /api/courses/[courseId]/learn/route.ts with streaming and error handling
-  - UI updates: learn/[courseId]/page.tsx, layout.tsx, login/page.tsx, dropdown-menu.tsx
-  - infrastructure: middleware.ts authentication updates
-  - documentation: .claude/memory/history.md reorganization
-- determined no new history entry needed
-  - conversation contains only administrative commands
-  - all substantive changes already logged in history.md from previous sessions
-  - no new feature development or implementation work occurred
-
-## 2025-10-10: enhanced learning system with adaptive algorithms and progress tracking
-
-- upgraded comprehension evaluator with multi-dimensional analysis
-  - implemented confidence scoring and misconception detection in src/lib/learning/comprehension-evaluator.ts
-  - added pattern recognition for common learning gaps
-- enhanced phase manager with adaptive learning paths
-  - added difficulty adjustment and pacing optimization in src/lib/learning/phase-manager.ts
-  - implemented phase transition logic based on performance metrics
-- expanded progress tracker with detailed analytics
