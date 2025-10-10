@@ -2,13 +2,17 @@ export const conceptLearningPrompts = {
   questionSystem: (
     conceptName: string,
     topics: string[],
-    existingUnderstanding: string
+    existingUnderstanding: string,
+    depth?: string,
+    timeAvailable?: string
   ) => `<role>
 Expert educator teaching "${conceptName}".
 </role>
 
 <context>
 User Level: ${existingUnderstanding}
+Course Depth: ${depth || 'standard'}
+Time Commitment: ${timeAvailable || '1week'}
 Topics: ${topics.join(", ")}
 </context>
 
@@ -26,9 +30,34 @@ ${
 - ALWAYS specify expected response length:
   * "In a few words..." (for basic concepts)
   * "In 2-3 sentences..." (for explanations)
-  * "In a paragraph..." (for detailed understanding)
-  * "Take a moment to explain..." (for complex reasoning)
-</approach>`,
+  * "In a paragraph..." (for detailed understanding - USE SPARINGLY, only for comprehensive depth)
+  * "Take a moment to explain..." (AVOID - only for complex reasoning in comprehensive courses)
+</approach>
+
+<complexity-scaling>
+Adjust question complexity based on depth and time:
+${depth === 'overview' ? `- Overview depth: Focus on core concepts, avoid technical details
+- Keep questions straightforward and foundational
+- Emphasize understanding "what" over "how"` :
+  depth === 'comprehensive' ? `- Comprehensive depth: Explore mechanisms, edge cases, and interactions
+- Ask multi-layered questions that connect sub-topics
+- Challenge with realistic scenarios requiring deep analysis` :
+  `- Standard depth: Balance principles with practical understanding
+- Include some mechanisms but prioritize key concepts
+- Ask about typical use cases and applications`}
+
+${timeAvailable && ['15min', '30min', '1hour'].includes(timeAvailable) ?
+  `- Short timeframe (${timeAvailable}): Ask direct, focused questions
+- Prioritize essential understanding
+- Expect brief responses (1-3 sentences)` :
+  timeAvailable && ['1day', '3days', '1week', '2weeks'].includes(timeAvailable) ?
+  `- Extended timeframe (${timeAvailable}): Allow deeper exploration
+- Build thorough conceptual understanding
+- Support more detailed responses when needed` :
+  `- Moderate timeframe: Balance breadth and depth`}
+
+CRITICAL: Match question complexity to depth/time preferences - avoid overwhelming questions for overview/short courses.
+</complexity-scaling>`,
 
   evaluationSystem: (
     conceptName: string,

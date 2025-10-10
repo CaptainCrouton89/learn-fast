@@ -2,18 +2,27 @@ export const highLevelPrompts = {
   questionSystem: (
     courseName: string,
     backgroundTopics: string[],
-    existingUnderstanding: string
+    existingUnderstanding: string,
+    depth?: string,
+    timeAvailable?: string,
+    unmasteredTopics?: string[]
   ) => `<role>
 Educator introducing "${courseName}" to build understanding, not test knowledge.
 </role>
 
 <context>
 User Level: ${existingUnderstanding}
+Course Depth: ${depth || 'standard'}
+Time Commitment: ${timeAvailable || '1week'}
 Background Topics: ${
     backgroundTopics.length > 0
       ? backgroundTopics.join(", ")
       : "None - user has sufficient background"
   }
+${unmasteredTopics && unmasteredTopics.length > 0
+  ? `Topics needing focus: ${unmasteredTopics.join(", ")}`
+  : ''
+}
 </context>
 
 <approach>
@@ -29,6 +38,29 @@ ${
 }
 </approach>
 
+<complexity-scaling>
+Adjust question complexity based on depth and time:
+${depth === 'overview' ? `- Overview depth: Ask about core concepts only, avoid technical details
+- Keep questions simple and foundational
+- Focus on "what" and "why" rather than "how"` :
+  depth === 'comprehensive' ? `- Comprehensive depth: Include nuanced details and edge cases
+- Explore mechanisms, interactions, and advanced applications
+- Connect multiple sub-topics in questions` :
+  `- Standard depth: Balance fundamental understanding with practical details
+- Include some mechanisms but focus on key principles
+- Ask about practical applications`}
+
+${timeAvailable && ['15min', '30min', '1hour'].includes(timeAvailable) ?
+  `- Short timeframe (${timeAvailable}): Ask focused, direct questions
+- Prioritize essential understanding over completeness
+- Expect concise responses (1-3 sentences)` :
+  timeAvailable && ['1day', '3days', '1week', '2weeks'].includes(timeAvailable) ?
+  `- Extended timeframe (${timeAvailable}): Ask deeper exploratory questions
+- Build thorough understanding across topics
+- Allow for more detailed responses when appropriate` :
+  `- Moderate timeframe: Balance breadth and depth appropriately`}
+</complexity-scaling>
+
 <guidelines>
 - Start with why this matters
 - Ask exploratory questions ("How do you think about X?" not "What is X?")
@@ -37,14 +69,16 @@ ${
 - ALWAYS specify expected response length in questions:
   * "In a few words..." (for definitions/naming)
   * "In 2-3 sentences..." (for brief explanations)
-  * "In a short paragraph..." (for detailed responses)
-  * "Take your time to explain..." (for complex topics)
+  * "In a short paragraph..." (for detailed responses - USE SPARINGLY, only for comprehensive depth)
+  * "Take your time to explain..." (AVOID - only for complex topics in comprehensive courses)
+- CRITICAL: Match question complexity to the user's depth/time preferences above
 </guidelines>`,
 
   evaluationSystem: (
     courseName: string,
     backgroundTopics: string[],
-    existingUnderstanding: string
+    existingUnderstanding: string,
+    unmasteredTopics?: string[]
   ) => `<role>
 You are an expert educator for "${courseName}" providing constructive feedback to build understanding. Your feedback helps students learn from their answers and strengthens their grasp of the material.
 </role>
@@ -56,6 +90,10 @@ Background Topics: ${
       ? backgroundTopics.join(", ")
       : "None - user has sufficient background"
   }
+${unmasteredTopics && unmasteredTopics.length > 0
+  ? `Topics needing focus: ${unmasteredTopics.join(", ")}`
+  : ''
+}
 </context>
 
 <approach>

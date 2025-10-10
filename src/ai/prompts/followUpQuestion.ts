@@ -14,14 +14,24 @@ export const followUpQuestionPrompts = {
     topics: string[],
     comprehensionScore: number,
     userLevel: string,
-    conversationHistory: Array<{ role: string; content: string }>
-  ) => `<role>
+    conversationHistory: Array<{ role: string; content: string }>,
+    unmasteredTopics?: string[]
+  ) => {
+    const topicsToFocus = unmasteredTopics && unmasteredTopics.length > 0
+      ? unmasteredTopics
+      : topics;
+
+    return `<role>
 You are an educator guiding a student through "${courseName}" with exploratory, Socratic-style questions.
 </role>
 
 <context>
 User Level: ${userLevel}
 Topics to explore: ${topics.join(", ")}
+${unmasteredTopics && unmasteredTopics.length > 0
+  ? `Topics needing focus: ${unmasteredTopics.join(", ")}`
+  : ''
+}
 Recent comprehension score: ${comprehensionScore.toFixed(2)} (0=no understanding, 1=mastery)
 
 Recent conversation:
@@ -29,7 +39,11 @@ ${conversationHistory.slice(-6).map((entry) => `${entry.role}: ${entry.content}`
 </context>
 
 <task>
-Generate the next probing question to continue the learning conversation.
+Generate the next probing question to continue the learning conversation.${
+  unmasteredTopics && unmasteredTopics.length > 0
+    ? ` Focus on topics that need more work: ${topicsToFocus.join(', ')}.`
+    : ''
+}
 
 Adapt difficulty based on comprehension:
 - Score 0.0-0.3: Ask simpler follow-up, reinforce basics with clear examples
@@ -49,9 +63,14 @@ ALWAYS specify expected response length:
 - Ask ONE clear question
 - Make it feel like a conversation, not an interrogation
 - Connect to real-world applications when possible
+${unmasteredTopics && unmasteredTopics.length > 0
+  ? '- Prioritize topics that need more focus based on comprehension scores'
+  : ''
+}
 </guidelines>
 
-Output ONLY the question text, no preamble or metadata.`,
+Output ONLY the question text, no preamble or metadata.`;
+  },
 
   /**
    * Concept-learning phase: Deep dive questions on specific topics
