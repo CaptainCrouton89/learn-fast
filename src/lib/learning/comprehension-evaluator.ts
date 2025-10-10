@@ -5,7 +5,7 @@
  * Based on: .docs/requirements/interactive-learning-requirements.md FR-LF-3
  */
 
-import { generateObject } from 'ai';
+import { generateObject, streamObject } from 'ai';
 import { openai } from '@ai-sdk/openai';
 import { z } from 'zod';
 import { highLevelPrompts, conceptLearningPrompts, flashcardPrompts } from '@/ai/prompts';
@@ -37,27 +37,142 @@ export async function evaluateAnswer(params: {
   conceptName?: string;
   topics?: string[];
   fields?: string[]; // For flashcard evaluation
+  conversationHistory?: Array<{ role: string; content: string }>; // Previous Q&A pairs
 }) {
-  const { question, userAnswer, phase, courseName, conceptName, topics, fields } = params;
+  const { question, userAnswer, phase, courseName, conceptName, topics, fields, conversationHistory } = params;
 
   // Select appropriate evaluation prompt
   const systemPrompt = getEvaluationPrompt(phase, courseName, conceptName, topics, fields);
 
-  const fullPrompt = `${systemPrompt}
+  // Build messages array for AI SDK (matches reference implementation pattern)
+  const messages: Array<{
+    role: "system" | "user" | "assistant";
+    content: string;
+  }> = [
+    {
+      role: "system",
+      content: systemPrompt,
+    },
+  ];
 
-Question: ${question}
+  // Add conversation history (last 10 messages for context)
+  if (conversationHistory && conversationHistory.length > 0) {
+    conversationHistory.slice(-10).forEach((entry) => {
+      messages.push({
+        role: entry.role === "user" ? "user" : "assistant",
+        content: entry.content,
+      });
+    });
+  }
 
-Student Answer: ${userAnswer}
-
-Evaluate the answer and provide a comprehension score and detailed feedback.`;
+  // Add current question and answer
+  messages.push({
+    role: "assistant",
+    content: question,
+  });
+  messages.push({
+    role: "user",
+    content: userAnswer,
+  });
 
   const { object } = await generateObject({
     model: openai('gpt-4.1'),
     schema: EvaluationSchema,
-    prompt: fullPrompt,
+    messages,
   });
 
   return { object };
+}
+
+/**
+ * Evaluate answer with streaming response
+ *
+ * Returns a stream of text chunks and a Promise for the final score.
+ * Use this for immediate UI feedback while score calculation happens in parallel.
+ *
+ * @returns Object with textStream (AsyncIterable) and scorePromise (Promise<number>)
+ */
+export async function evaluateAnswerStream(params: {
+  question: string;
+  userAnswer: string;
+  phase: string;
+  courseName: string;
+  conceptName?: string;
+  topics?: string[];
+  fields?: string[]; // For flashcard evaluation
+  conversationHistory?: Array<{ role: string; content: string }>; // Previous Q&A pairs
+}) {
+  const { question, userAnswer, phase, courseName, conceptName, topics, fields, conversationHistory } = params;
+
+  // Select appropriate evaluation prompt
+  const systemPrompt = getEvaluationPrompt(phase, courseName, conceptName, topics, fields);
+
+  // Build messages array for AI SDK
+  const messages: Array<{
+    role: "system" | "user" | "assistant";
+    content: string;
+  }> = [
+    {
+      role: "system",
+      content: systemPrompt,
+    },
+  ];
+
+  // Add conversation history (last 10 messages for context)
+  if (conversationHistory && conversationHistory.length > 0) {
+    conversationHistory.slice(-10).forEach((entry) => {
+      messages.push({
+        role: entry.role === "user" ? "user" : "assistant",
+        content: entry.content,
+      });
+    });
+  }
+
+  // Add current question and answer
+  messages.push({
+    role: "assistant",
+    content: question,
+  });
+  messages.push({
+    role: "user",
+    content: userAnswer,
+  });
+
+  // Start streaming object generation
+  const result = await streamObject({
+    model: openai('gpt-4.1'),
+    schema: EvaluationSchema,
+    messages,
+  });
+
+  // Create async iterable for text streaming
+  const textStream = (async function* () {
+    for await (const chunk of result.textStream) {
+      yield chunk;
+    }
+  })();
+
+  // Create promise for final score
+  const scorePromise = (async () => {
+    const finalObject = await result.object;
+    return finalObject.comprehension;
+  })();
+
+  // Also create promise for full response (for DB storage)
+  const fullResponsePromise = (async () => {
+    const finalObject = await result.object;
+    return {
+      comprehension: finalObject.comprehension,
+      response: finalObject.response,
+      targetTopic: finalObject.targetTopic,
+    };
+  })();
+
+  return {
+    textStream,
+    scorePromise,
+    fullResponsePromise,
+  };
 }
 
 /**
