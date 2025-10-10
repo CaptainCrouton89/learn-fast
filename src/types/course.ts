@@ -134,7 +134,7 @@ export interface Course extends Omit<DbCourse, "course_data" | "metadata"> {
   metadata: CourseMetadata;
 }
 
-export interface CourseProgress extends Omit<DbCourseProgress, "session_memory" | "performance"> {
+export interface CourseProgress extends Omit<DbCourseProgress, "session_memory" | "performance" | "concepts_progress"> {
   session_memory: {
     messages: Array<{
       role: "user" | "assistant";
@@ -153,6 +153,7 @@ export interface CourseProgress extends Omit<DbCourseProgress, "session_memory" 
     correct_answers?: number;           // Count of scores >= 0.8
     total_questions?: number;           // Total comprehension_scores.length
   } | null;
+  concepts_progress: Record<string, ConceptProgressTracking> | null;
 }
 
 // Spaced Repetition System Types
