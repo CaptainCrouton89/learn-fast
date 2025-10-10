@@ -172,14 +172,8 @@ export function LearningCanvas({
 
   async function loadNextQuestion() {
     try {
-      const response = await fetch(`/api/courses/${courseId}/learn`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "get-question",
-          phase: currentPhase,
-          concept: currentConcept,
-        }),
+      const response = await fetch(`/api/courses/${courseId}/learn/question`, {
+        method: "GET",
       });
 
       if (!response.ok) {
@@ -226,11 +220,10 @@ export function LearningCanvas({
     });
 
     try {
-      const response = await fetch(`/api/courses/${courseId}/learn`, {
+      const response = await fetch(`/api/courses/${courseId}/learn/answer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "submit-answer",
           phase: currentPhase,
           concept: currentConcept,
           userAnswer,
@@ -250,13 +243,17 @@ export function LearningCanvas({
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let accumulatedContent = "";
+      let accumulatedQuestion = "";
+      let textStreamComplete = false;
       let finalData: {
         score?: number;
-        nextQuestion?: QuestionData | null;
         transitioned?: boolean;
         newPhase?: string;
         transitionReason?: string;
       } = {};
+
+      // Create placeholder for streaming question
+      let questionMessageId: string | null = null;
 
       try {
         while (true) {
@@ -284,11 +281,11 @@ export function LearningCanvas({
             try {
               const parsed = JSON.parse(data);
 
-              // Handle text delta
+              // Handle feedback text delta
               if (parsed.type === "text-delta" && parsed.content) {
                 accumulatedContent += parsed.content;
 
-                // Update streaming message with accumulated content
+                // Update streaming feedback message with accumulated content
                 setMessages((prev) =>
                   prev.map((msg) =>
                     msg.id === streamingMessageId
@@ -298,11 +295,74 @@ export function LearningCanvas({
                 );
               }
 
-              // Handle metadata (score, nextQuestion, etc.)
+              // Handle score (arrives independently, may be during or after stream)
+              if (parsed.type === "score" && parsed.score !== undefined) {
+                finalData.score = parsed.score;
+
+                // Update message with score immediately when it arrives
+                setMessages((prev) =>
+                  prev.map((msg) =>
+                    msg.id === streamingMessageId
+                      ? { ...msg, score: parsed.score }
+                      : msg
+                  )
+                );
+              }
+
+              // Handle follow-up question delta (new streaming question)
+              if (parsed.type === "question-delta" && parsed.content) {
+                accumulatedQuestion += parsed.content;
+
+                // Mark text streaming as complete on first question chunk (backend streams sequentially)
+                if (!textStreamComplete) {
+                  textStreamComplete = true;
+                  // Finalize feedback message immediately
+                  setMessages((prev) =>
+                    prev.map((msg) =>
+                      msg.id === streamingMessageId
+                        ? { ...msg, isStreaming: false }
+                        : msg
+                    )
+                  );
+                }
+
+                // Create streaming question message on first chunk
+                if (!questionMessageId) {
+                  questionMessageId = `q-${Date.now()}`;
+                  const questionMessage: Message = {
+                    id: questionMessageId,
+                    role: "assistant",
+                    type: "question",
+                    content: accumulatedQuestion,
+                    questionData: {
+                      question: accumulatedQuestion,
+                      questionType: "concept", // Will be updated with full data
+                    },
+                    isStreaming: true,
+                    timestamp: new Date(),
+                  };
+
+                  setMessages((prev) => {
+                    const updated = [...prev, questionMessage];
+                    persistMessages(updated);
+                    return updated;
+                  });
+                } else {
+                  // Update streaming question with accumulated content
+                  setMessages((prev) =>
+                    prev.map((msg) =>
+                      msg.id === questionMessageId
+                        ? { ...msg, content: accumulatedQuestion, questionData: { question: accumulatedQuestion, questionType: "concept" } }
+                        : msg
+                    )
+                  );
+                }
+              }
+
+              // Handle metadata (phase transitions)
               if (parsed.type === "metadata") {
                 finalData = {
-                  score: parsed.score,
-                  nextQuestion: parsed.nextQuestion,
+                  ...finalData, // Keep score if already set
                   transitioned: parsed.transitioned,
                   newPhase: parsed.newPhase,
                   transitionReason: parsed.transitionReason,
@@ -314,18 +374,31 @@ export function LearningCanvas({
           }
         }
 
-        // Finalize the streaming message with complete data
+        // Finalize the streaming feedback message
         setMessages((prev) => {
-          const updated = prev.map((msg) =>
-            msg.id === streamingMessageId
-              ? {
-                  ...msg,
-                  content: accumulatedContent,
-                  score: finalData.score,
-                  isStreaming: false,
-                }
-              : msg
-          );
+          const updated = prev.map((msg) => {
+            if (msg.id === streamingMessageId) {
+              return {
+                ...msg,
+                content: accumulatedContent,
+                score: finalData.score,
+                isStreaming: false,
+              };
+            }
+            // Finalize streaming question if exists
+            if (msg.id === questionMessageId) {
+              return {
+                ...msg,
+                content: accumulatedQuestion,
+                questionData: {
+                  question: accumulatedQuestion,
+                  questionType: "concept",
+                },
+                isStreaming: false,
+              };
+            }
+            return msg;
+          });
           persistMessages(updated);
           return updated;
         });
@@ -339,16 +412,14 @@ export function LearningCanvas({
           );
         }
 
-        // Add next question if available
-        if (finalData.nextQuestion) {
-          sessionStorage.setItem(
-            getNextQuestionKey(courseId),
-            JSON.stringify(finalData.nextQuestion)
-          );
-          addQuestionMessage(finalData.nextQuestion);
-          setCurrentQuestion(finalData.nextQuestion);
+        // Set current question from streamed question
+        if (questionMessageId && accumulatedQuestion) {
+          setCurrentQuestion({
+            question: accumulatedQuestion,
+            questionType: "concept",
+          });
         } else {
-          // Load next question separately if not included
+          // Fallback: load next question if streaming failed
           await loadNextQuestion();
         }
       } catch (streamError) {
@@ -427,11 +498,10 @@ export function LearningCanvas({
 
     try {
       // Submit with special flag or just as a regular answer
-      const response = await fetch(`/api/courses/${courseId}/learn`, {
+      const response = await fetch(`/api/courses/${courseId}/learn/answer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "submit-answer",
           phase: currentPhase,
           concept: currentConcept,
           userAnswer: "I don't know",
@@ -447,14 +517,16 @@ export function LearningCanvas({
         throw new Error("No response body");
       }
 
-      // Read the stream progressively
+      // Read the stream progressively (same as handleSubmitAnswer)
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let accumulatedContent = "";
+      let accumulatedQuestion = "";
+      let textStreamComplete = false;
       let finalData: {
         score?: number;
-        nextQuestion?: QuestionData | null;
       } = {};
+      let questionMessageId: string | null = null;
 
       try {
         while (true) {
@@ -482,7 +554,7 @@ export function LearningCanvas({
             try {
               const parsed = JSON.parse(data);
 
-              // Handle text delta
+              // Handle feedback text delta
               if (parsed.type === "text-delta" && parsed.content) {
                 accumulatedContent += parsed.content;
 
@@ -496,12 +568,66 @@ export function LearningCanvas({
                 );
               }
 
-              // Handle metadata (score, nextQuestion, etc.)
-              if (parsed.type === "metadata") {
-                finalData = {
-                  score: parsed.score,
-                  nextQuestion: parsed.nextQuestion,
-                };
+              // Handle score
+              if (parsed.type === "score" && parsed.score !== undefined) {
+                finalData.score = parsed.score;
+
+                // Update message with score immediately when it arrives
+                setMessages((prev) =>
+                  prev.map((msg) =>
+                    msg.id === streamingMessageId
+                      ? { ...msg, score: parsed.score }
+                      : msg
+                  )
+                );
+              }
+
+              // Handle follow-up question delta
+              if (parsed.type === "question-delta" && parsed.content) {
+                accumulatedQuestion += parsed.content;
+
+                // Mark text streaming as complete on first question chunk
+                if (!textStreamComplete) {
+                  textStreamComplete = true;
+                  // Finalize feedback message immediately
+                  setMessages((prev) =>
+                    prev.map((msg) =>
+                      msg.id === streamingMessageId
+                        ? { ...msg, isStreaming: false }
+                        : msg
+                    )
+                  );
+                }
+
+                if (!questionMessageId) {
+                  questionMessageId = `q-${Date.now()}`;
+                  const questionMessage: Message = {
+                    id: questionMessageId,
+                    role: "assistant",
+                    type: "question",
+                    content: accumulatedQuestion,
+                    questionData: {
+                      question: accumulatedQuestion,
+                      questionType: "concept",
+                    },
+                    isStreaming: true,
+                    timestamp: new Date(),
+                  };
+
+                  setMessages((prev) => {
+                    const updated = [...prev, questionMessage];
+                    persistMessages(updated);
+                    return updated;
+                  });
+                } else {
+                  setMessages((prev) =>
+                    prev.map((msg) =>
+                      msg.id === questionMessageId
+                        ? { ...msg, content: accumulatedQuestion, questionData: { question: accumulatedQuestion, questionType: "concept" } }
+                        : msg
+                    )
+                  );
+                }
               }
             } catch (parseError) {
               console.error("Failed to parse stream chunk:", parseError);
@@ -509,30 +635,40 @@ export function LearningCanvas({
           }
         }
 
-        // Finalize the streaming message with complete data
+        // Finalize the streaming messages
         setMessages((prev) => {
-          const updated = prev.map((msg) =>
-            msg.id === streamingMessageId
-              ? {
-                  ...msg,
-                  content: accumulatedContent,
-                  score: finalData.score,
-                  isStreaming: false,
-                }
-              : msg
-          );
+          const updated = prev.map((msg) => {
+            if (msg.id === streamingMessageId) {
+              return {
+                ...msg,
+                content: accumulatedContent,
+                score: finalData.score,
+                isStreaming: false,
+              };
+            }
+            if (msg.id === questionMessageId) {
+              return {
+                ...msg,
+                content: accumulatedQuestion,
+                questionData: {
+                  question: accumulatedQuestion,
+                  questionType: "concept",
+                },
+                isStreaming: false,
+              };
+            }
+            return msg;
+          });
           persistMessages(updated);
           return updated;
         });
 
-        // Load next question
-        if (finalData.nextQuestion) {
-          sessionStorage.setItem(
-            getNextQuestionKey(courseId),
-            JSON.stringify(finalData.nextQuestion)
-          );
-          addQuestionMessage(finalData.nextQuestion);
-          setCurrentQuestion(finalData.nextQuestion);
+        // Set current question from streamed question
+        if (questionMessageId && accumulatedQuestion) {
+          setCurrentQuestion({
+            question: accumulatedQuestion,
+            questionType: "concept",
+          });
         } else {
           await loadNextQuestion();
         }

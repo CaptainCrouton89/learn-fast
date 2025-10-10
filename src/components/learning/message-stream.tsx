@@ -13,6 +13,7 @@ import {
   ArrowRight,
   Trophy,
 } from "lucide-react";
+import ReactMarkdown from "react-markdown";
 
 // ============================================================================
 // Message Type Definitions
@@ -26,6 +27,7 @@ export type Message =
       content: string;
       questionData: QuestionData;
       timestamp: Date;
+      isStreaming?: boolean;
     }
   | {
       id: string;
@@ -102,7 +104,10 @@ export function MessageStream({ messages, isLoading = false }: MessageStreamProp
         }
       })}
 
-      {isLoading && <LoadingIndicator />}
+      {/* Only show loading indicator if nothing is currently streaming */}
+      {isLoading && !messages.some(msg =>
+        (msg.type === "feedback" || msg.type === "question") && msg.isStreaming
+      ) && <LoadingIndicator />}
 
       <div ref={messagesEndRef} />
     </div>
@@ -118,10 +123,15 @@ function QuestionMessage({
 }: {
   message: Extract<Message, { type: "question" }>;
 }) {
+  const isStreaming = message.isStreaming ?? false;
+
   return (
     <div className="flex items-start gap-3 animate-fade-in">
       <div className="flex-shrink-0 mt-1">
-        <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
+        <div className={cn(
+          "h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center",
+          isStreaming && "animate-pulse"
+        )}>
           <MessageCircle className="h-4 w-4 text-primary" />
         </div>
       </div>
@@ -142,12 +152,15 @@ function QuestionMessage({
             </div>
 
             {/* Question text */}
-            <div className="text-sm leading-relaxed text-foreground">
-              {message.content}
+            <div className="text-sm leading-relaxed text-foreground prose prose-sm max-w-none dark:prose-invert">
+              <ReactMarkdown>{message.content}</ReactMarkdown>
             </div>
 
+            {/* Typing indicator - only shown during streaming */}
+            {isStreaming && <TypingIndicator />}
+
             {/* Hint (if present) */}
-            {message.questionData.hint && (
+            {!isStreaming && message.questionData.hint && (
               <div className="mt-2 p-3 rounded-lg bg-muted/50 border border-border">
                 <p className="text-xs font-medium text-muted-foreground mb-1">
                   Hint
@@ -266,8 +279,8 @@ function FeedbackMessage({
             )}
 
             {/* AI feedback text */}
-            <div className="text-sm leading-relaxed text-foreground">
-              {message.content}
+            <div className="text-sm leading-relaxed text-foreground prose prose-sm max-w-none dark:prose-invert">
+              <ReactMarkdown>{message.content}</ReactMarkdown>
             </div>
 
             {/* Typing indicator - only shown during streaming */}
@@ -418,20 +431,73 @@ function getScoreColor(score: number): {
   badge: string;
   progress: string;
 } {
+  // Blue (low) to Green (high) gradient in 10% intervals
+  // 0-10%: Deep Blue
+  if (score < 10) {
+    return {
+      badge: "bg-blue-600 text-white border-blue-600/20",
+      progress: "bg-blue-600",
+    };
+  }
+  // 10-20%: Blue
+  if (score < 20) {
+    return {
+      badge: "bg-blue-500 text-white border-blue-500/20",
+      progress: "bg-blue-500",
+    };
+  }
+  // 20-30%: Light Blue
+  if (score < 30) {
+    return {
+      badge: "bg-blue-400 text-white border-blue-400/20",
+      progress: "bg-blue-400",
+    };
+  }
+  // 30-40%: Cyan
   if (score < 40) {
     return {
-      badge: "bg-destructive text-destructive-foreground border-destructive/20",
-      progress: "bg-destructive",
+      badge: "bg-cyan-500 text-white border-cyan-500/20",
+      progress: "bg-cyan-500",
     };
   }
+  // 40-50%: Teal
+  if (score < 50) {
+    return {
+      badge: "bg-teal-500 text-white border-teal-500/20",
+      progress: "bg-teal-500",
+    };
+  }
+  // 50-60%: Light Teal
+  if (score < 60) {
+    return {
+      badge: "bg-teal-400 text-white border-teal-400/20",
+      progress: "bg-teal-400",
+    };
+  }
+  // 60-70%: Emerald
   if (score < 70) {
     return {
-      badge: "bg-accent text-accent-foreground border-accent/20",
-      progress: "bg-accent",
+      badge: "bg-emerald-500 text-white border-emerald-500/20",
+      progress: "bg-emerald-500",
     };
   }
+  // 70-80%: Green
+  if (score < 80) {
+    return {
+      badge: "bg-green-500 text-white border-green-500/20",
+      progress: "bg-green-500",
+    };
+  }
+  // 80-90%: Light Green
+  if (score < 90) {
+    return {
+      badge: "bg-green-400 text-white border-green-400/20",
+      progress: "bg-green-400",
+    };
+  }
+  // 90-100%: Bright Green
   return {
-    badge: "bg-chart-1 text-primary-foreground border-chart-1/20",
-    progress: "bg-chart-1",
+    badge: "bg-green-300 text-green-900 border-green-300/20",
+    progress: "bg-green-300",
   };
 }
