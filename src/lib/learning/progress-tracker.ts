@@ -99,6 +99,11 @@ export async function autoSaveProgress(params: {
     time_spent: 0,
   };
 
+  // Ensure comprehension_scores array exists (handle legacy/incorrect DB defaults)
+  if (!performanceMetrics.comprehension_scores) {
+    performanceMetrics.comprehension_scores = [];
+  }
+
   performanceMetrics.comprehension_scores.push(comprehension);
   performanceMetrics.flashcard_accuracy = calculateAccuracy(
     performanceMetrics.comprehension_scores
