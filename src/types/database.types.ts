@@ -39,7 +39,98 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      course_progress: {
+        Row: {
+          completed_at: string | null
+          completed_lessons: string[] | null
+          completed_modules: number[] | null
+          course_id: string
+          current_lesson: number
+          current_module: number
+          id: string
+          last_accessed_at: string
+          performance: Json | null
+          session_memory: Json | null
+          started_at: string
+          user_id: string
+        }
+        Insert: {
+          completed_at?: string | null
+          completed_lessons?: string[] | null
+          completed_modules?: number[] | null
+          course_id: string
+          current_lesson?: number
+          current_module?: number
+          id?: string
+          last_accessed_at?: string
+          performance?: Json | null
+          session_memory?: Json | null
+          started_at?: string
+          user_id: string
+        }
+        Update: {
+          completed_at?: string | null
+          completed_lessons?: string[] | null
+          completed_modules?: number[] | null
+          course_id?: string
+          current_lesson?: number
+          current_module?: number
+          id?: string
+          last_accessed_at?: string
+          performance?: Json | null
+          session_memory?: Json | null
+          started_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "course_progress_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      courses: {
+        Row: {
+          course_data: Json
+          created_at: string
+          deleted_at: string | null
+          description: string
+          directory_path: string | null
+          id: string
+          metadata: Json
+          name: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          course_data: Json
+          created_at?: string
+          deleted_at?: string | null
+          description: string
+          directory_path?: string | null
+          id?: string
+          metadata: Json
+          name: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          course_data?: Json
+          created_at?: string
+          deleted_at?: string | null
+          description?: string
+          directory_path?: string | null
+          id?: string
+          metadata?: Json
+          name?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
