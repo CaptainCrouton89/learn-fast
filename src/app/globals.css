@@ -295,4 +295,74 @@
   .delay-1000 {
     animation-delay: 1000ms;
   }
+
+  /* Concept progress animations */
+  @keyframes mastery-grow {
+    0% {
+      transform: scale(1);
+    }
+    50% {
+      transform: scale(1.15);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  @keyframes mastery-bounce {
+    0%, 100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-4px);
+    }
+  }
+
+  @keyframes flash-green {
+    0%, 100% {
+      background-color: transparent;
+    }
+    50% {
+      background-color: oklch(0.7 0.15 140 / 0.2);
+    }
+  }
+
+  @keyframes flash-green-stroke {
+    0%, 100% {
+      stroke: currentColor;
+    }
+    50% {
+      stroke: oklch(0.65 0.2 145);
+    }
+  }
+
+  @keyframes progress-fill {
+    from {
+      stroke-dasharray: var(--progress-from, 0) 100;
+    }
+    to {
+      stroke-dasharray: var(--progress-to, 0) 100;
+    }
+  }
+
+  .animate-mastery-grow {
+    animation: mastery-grow 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .animate-mastery-bounce {
+    animation: mastery-bounce 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .animate-flash-green {
+    animation: flash-green 0.8s ease-in-out;
+  }
+
+  .animate-flash-green-stroke {
+    animation: flash-green-stroke 0.8s ease-in-out;
+  }
+
+  /* Smooth transitions for circle progress */
+  .circle-progress-animated {
+    transition: stroke-dasharray 0.8s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useRef, useEffect } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -72,6 +72,10 @@ export function ProgressSidebar({
   progress,
   onConceptSelect,
 }: ProgressSidebarProps) {
+  // Track previous mastery values for animations
+  const previousMasteryRef = useRef<Record<string, number>>({});
+  const animatingConceptsRef = useRef<Set<string>>(new Set());
+
   // Calculate overall progress percentage
   const overallProgress = useMemo(() => {
     const currentPhase = progress.current_phase || "initialization";
@@ -206,9 +210,15 @@ export function ProgressSidebar({
         });
       }
 
+      // Check if mastery increased for animation trigger
+      const previousMastery = previousMasteryRef.current[concept.name] || 0;
+      const masteryIncreased = mastery > previousMastery;
+
       return {
         name: concept.name,
         mastery,
+        previousMastery,
+        masteryIncreased,
         topicsMastered,
         totalTopics,
         dueFlashcards,
@@ -216,6 +226,13 @@ export function ProgressSidebar({
       };
     });
   }, [course.concepts, progress.concepts_progress, progress.current_concept]);
+
+  // Update previous mastery values after render
+  useEffect(() => {
+    conceptsData.forEach((concept) => {
+      previousMasteryRef.current[concept.name] = concept.mastery;
+    });
+  }, [conceptsData]);
 
   return (
     <div className="h-full flex flex-col">
@@ -316,7 +333,8 @@ export function ProgressSidebar({
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     concept.isCurrent &&
                       "bg-primary/5 border-primary shadow-sm",
-                    !onConceptSelect && "cursor-default"
+                    !onConceptSelect && "cursor-default",
+                    concept.masteryIncreased && "animate-flash-green"
                   )}
                 >
                   {/* Concept name and current indicator */}
@@ -336,7 +354,12 @@ export function ProgressSidebar({
 
                   {/* Mastery circular progress */}
                   <div className="flex items-center gap-3 mb-2">
-                    <div className="relative h-10 w-10 shrink-0">
+                    <div
+                      className={cn(
+                        "relative h-10 w-10 shrink-0 transition-transform",
+                        concept.masteryIncreased && "animate-mastery-grow"
+                      )}
+                    >
                       <svg className="h-10 w-10 -rotate-90" viewBox="0 0 36 36">
                         <circle
                           cx="18"
@@ -351,13 +374,20 @@ export function ProgressSidebar({
                           cy="18"
                           r="16"
                           fill="none"
-                          className="stroke-primary"
+                          className={cn(
+                            "circle-progress-animated transition-colors duration-500",
+                            concept.mastery >= 0.8 ? "stroke-green-500" : "stroke-primary",
+                            concept.masteryIncreased && "animate-flash-green-stroke"
+                          )}
                           strokeWidth="3"
                           strokeDasharray={`${concept.mastery * 100}, 100`}
                           strokeLinecap="round"
                         />
                       </svg>
-                      <div className="absolute inset-0 flex items-center justify-center">
+                      <div className={cn(
+                        "absolute inset-0 flex items-center justify-center",
+                        concept.masteryIncreased && "animate-mastery-bounce"
+                      )}>
                         <span className="text-xs font-semibold">
                           {Math.round(concept.mastery * 100)}
                         </span>
@@ -376,7 +406,10 @@ export function ProgressSidebar({
                         value={
                           (concept.topicsMastered / concept.totalTopics) * 100
                         }
-                        className="h-1.5"
+                        className={cn(
+                          "h-1.5 transition-all duration-500",
+                          concept.masteryIncreased && "animate-mastery-bounce"
+                        )}
                       />
                     </div>
                   </div>

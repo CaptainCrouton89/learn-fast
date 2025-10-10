@@ -21,6 +21,7 @@ export function MessageStreamExample() {
       questionData: {
         question: "What is the primary purpose of React's useEffect hook?",
         questionType: "concept",
+        concept: "React Hooks",
         targetTopic: "React Hooks",
         hint: "Think about side effects and lifecycle methods",
       },
@@ -64,6 +65,7 @@ export function MessageStreamExample() {
       questionData: {
         question: "Name three built-in React hooks and their purposes.",
         questionType: "flashcard",
+        concept: "React Hooks",
         fields: ["Hook Name", "Purpose"],
       },
       timestamp: new Date(),
@@ -99,7 +101,16 @@ export function MessageStreamExample() {
   return (
     <div className="h-screen flex flex-col">
       <div className="flex-1 overflow-hidden">
-        <MessageStream messages={messages} isLoading={isLoading} />
+        <MessageStream
+          messages={messages}
+          isLoading={isLoading}
+          courseId="example-course-id"
+          courseMetadata={{
+            depth: "standard",
+            timeAvailable: "1hour",
+            topic: "React Hooks"
+          }}
+        />
       </div>
 
       {/* Example controls (remove in production) */}

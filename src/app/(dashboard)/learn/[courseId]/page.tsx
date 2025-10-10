@@ -7,7 +7,7 @@ import { ProgressSidebar } from "@/components/learning/progress-sidebar";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Menu, X } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
-import { CourseJSON, CourseProgress } from "@/types/course";
+import { CourseJSON, CourseProgress, ConceptProgressTracking } from "@/types/course";
 
 interface Course {
   id: string;
@@ -49,6 +49,22 @@ export default function LearnPage({
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleProgressUpdate(progressData: {
+    concepts_progress: Record<string, ConceptProgressTracking> | null;
+    current_concept: string | null;
+    current_phase: string | null;
+  }) {
+    setProgress((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        concepts_progress: progressData.concepts_progress,
+        current_concept: progressData.current_concept,
+        current_phase: progressData.current_phase,
+      };
+    });
   }
 
   async function updateProgress() {
@@ -155,6 +171,7 @@ export default function LearnPage({
             courseId={courseId}
             currentPhase={progress.current_phase || "initialization"}
             currentConcept={progress.current_concept || undefined}
+            onProgressUpdate={handleProgressUpdate}
           />
         </main>
 

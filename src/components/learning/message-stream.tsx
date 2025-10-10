@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -14,6 +14,11 @@ import {
   Trophy,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
+import {
+  ContextMenuPopover,
+  type ThreadItem,
+  type ContextMenuPosition,
+} from "./context-menu";
 
 // ============================================================================
 // Message Type Definitions
@@ -56,61 +61,348 @@ export type Message =
     };
 
 // ============================================================================
+// Context Thread State
+// ============================================================================
+
+interface ActiveContextThread {
+  messageId: string;
+  messageType: "question" | "answer" | "feedback";
+  fullMessage: string;
+  highlightedText: string;
+  position: ContextMenuPosition;
+  thread: ThreadItem[];
+  isStreaming: boolean;
+}
+
+// ============================================================================
 // Message Stream Component
 // ============================================================================
 
 interface MessageStreamProps {
   messages: Message[];
   isLoading?: boolean;
+  courseId: string;
+  courseMetadata: {
+    depth: "overview" | "standard" | "comprehensive";
+    timeAvailable: string;
+    topic: string;
+  };
 }
 
-export function MessageStream({ messages, isLoading = false }: MessageStreamProps) {
+export function MessageStream({
+  messages,
+  isLoading = false,
+  courseId,
+  courseMetadata,
+}: MessageStreamProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const [activeContextThread, setActiveContextThread] = useState<ActiveContextThread | null>(null);
 
   // Auto-scroll to bottom when new messages arrive or content updates (streaming)
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  return (
-    <div
-      ref={containerRef}
-      className="flex-1 overflow-y-auto px-4 py-6 space-y-4"
-    >
-      {messages.length === 0 && !isLoading && (
-        <div className="flex items-center justify-center h-full">
-          <div className="text-center space-y-2">
-            <MessageCircle className="h-12 w-12 mx-auto text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">
-              Your conversation will appear here
-            </p>
-          </div>
-        </div>
-      )}
+  // ============================================================================
+  // Text Selection Handler
+  // ============================================================================
 
-      {messages.map((message) => {
-        switch (message.type) {
-          case "question":
-            return <QuestionMessage key={message.id} message={message} />;
-          case "answer":
-            return <AnswerMessage key={message.id} message={message} />;
-          case "feedback":
-            return <FeedbackMessage key={message.id} message={message} />;
-          case "phase-transition":
-            return <PhaseTransitionMessage key={message.id} message={message} />;
-          default:
-            throw new Error(`Unknown message type`);
+  const handleTextSelection = (
+    event: React.MouseEvent,
+    messageId: string,
+    messageType: "question" | "answer" | "feedback",
+    fullMessage: string
+  ) => {
+    // Prevent selection on interactive elements
+    const target = event.target as HTMLElement;
+    if (
+      target.tagName === "BUTTON" ||
+      target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.closest("button")
+    ) {
+      return;
+    }
+
+    const selection = window.getSelection();
+    const selectedText = selection?.toString().trim();
+
+    // Minimum 3 characters required
+    if (!selectedText || selectedText.length < 3) {
+      return;
+    }
+
+    // Get selection rect for positioning
+    const range = selection?.getRangeAt(0);
+    if (!range) return;
+
+    const rect = range.getBoundingClientRect();
+    const position: ContextMenuPosition = {
+      x: rect.left,
+      y: rect.bottom,
+    };
+
+    // Create new context thread (closes any existing thread)
+    setActiveContextThread({
+      messageId,
+      messageType,
+      fullMessage,
+      highlightedText: selectedText,
+      position,
+      thread: [],
+      isStreaming: false,
+    });
+
+    // Clear selection
+    selection?.removeAllRanges();
+  };
+
+  // ============================================================================
+  // Context Question Submission
+  // ============================================================================
+
+  const handleSubmitContextQuestion = async (question: string) => {
+    if (!activeContextThread) return;
+
+    // Add user question to thread
+    const userThreadItem: ThreadItem = {
+      id: `ctx-user-${Date.now()}`,
+      role: "user",
+      content: question,
+      timestamp: new Date(),
+    };
+
+    setActiveContextThread((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        thread: [...prev.thread, userThreadItem],
+        isStreaming: true,
+      };
+    });
+
+    // Create streaming assistant response placeholder
+    const assistantThreadItem: ThreadItem = {
+      id: `ctx-assistant-${Date.now()}`,
+      role: "assistant",
+      content: "",
+      timestamp: new Date(),
+      isStreaming: true,
+    };
+
+    setActiveContextThread((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        thread: [...prev.thread, assistantThreadItem],
+      };
+    });
+
+    try {
+      // Build context thread for API (only previous context menu Q&A pairs)
+      // The main conversation context is already in fullMessage
+      const contextThreadForAPI = [];
+
+      for (let i = 0; i < activeContextThread.thread.length; i += 2) {
+        const userMsg = activeContextThread.thread[i];
+        const assistantMsg = activeContextThread.thread[i + 1];
+        if (userMsg && assistantMsg && userMsg.role === "user" && assistantMsg.role === "assistant") {
+          contextThreadForAPI.push({
+            question: userMsg.content,
+            response: assistantMsg.content,
+          });
         }
-      })}
+      }
 
-      {/* Only show loading indicator if nothing is currently streaming */}
-      {isLoading && !messages.some(msg =>
-        (msg.type === "feedback" || msg.type === "question") && msg.isStreaming
-      ) && <LoadingIndicator />}
+      // Make API call
+      const response = await fetch(`/api/courses/${courseId}/learn/context-question`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          highlightedText: activeContextThread.highlightedText,
+          fullMessage: activeContextThread.fullMessage,
+          messageType: activeContextThread.messageType,
+          courseMetadata,
+          contextThread: contextThreadForAPI,
+          currentQuestion: question,
+        }),
+      });
 
-      <div ref={messagesEndRef} />
-    </div>
+      if (!response.ok) {
+        throw new Error("Failed to get context response");
+      }
+
+      if (!response.body) {
+        throw new Error("No response body");
+      }
+
+      // Stream SSE response
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let accumulatedContent = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        const chunk = decoder.decode(value, { stream: true });
+        const lines = chunk.split("\n");
+
+        for (const line of lines) {
+          if (!line.trim() || !line.startsWith("data: ")) {
+            continue;
+          }
+
+          const data = line.slice(6); // Remove "data: " prefix
+
+          if (data === "[DONE]") {
+            // Finalize streaming
+            setActiveContextThread((prev) => {
+              if (!prev) return null;
+              return {
+                ...prev,
+                isStreaming: false,
+                thread: prev.thread.map((item) =>
+                  item.id === assistantThreadItem.id
+                    ? { ...item, content: accumulatedContent, isStreaming: false }
+                    : item
+                ),
+              };
+            });
+            continue;
+          }
+
+          try {
+            const parsed = JSON.parse(data);
+
+            if (parsed.type === "text-delta" && parsed.content) {
+              accumulatedContent += parsed.content;
+
+              // Update streaming message
+              setActiveContextThread((prev) => {
+                if (!prev) return null;
+                return {
+                  ...prev,
+                  thread: prev.thread.map((item) =>
+                    item.id === assistantThreadItem.id
+                      ? { ...item, content: accumulatedContent }
+                      : item
+                  ),
+                };
+              });
+            }
+
+            if (parsed.type === "error") {
+              throw new Error(parsed.message || "Context question failed");
+            }
+          } catch (parseError) {
+            console.error("Failed to parse SSE chunk:", parseError);
+          }
+        }
+      }
+    } catch (err) {
+      console.error("Context question error:", err);
+
+      // Update thread with error message
+      setActiveContextThread((prev) => {
+        if (!prev) return null;
+        return {
+          ...prev,
+          isStreaming: false,
+          thread: prev.thread.map((item) =>
+            item.id === assistantThreadItem.id
+              ? {
+                  ...item,
+                  content: "Sorry, I encountered an error. Please try again.",
+                  isStreaming: false,
+                }
+              : item
+          ),
+        };
+      });
+    }
+  };
+
+  // ============================================================================
+  // Context Menu Close Handler
+  // ============================================================================
+
+  const handleCloseContextMenu = () => {
+    setActiveContextThread(null);
+  };
+
+  return (
+    <>
+      <div
+        ref={containerRef}
+        className="flex-1 overflow-y-auto px-4 py-6 space-y-4"
+      >
+        {messages.length === 0 && !isLoading && (
+          <div className="flex items-center justify-center h-full">
+            <div className="text-center space-y-2">
+              <MessageCircle className="h-12 w-12 mx-auto text-muted-foreground" />
+              <p className="text-sm text-muted-foreground">
+                Your conversation will appear here
+              </p>
+            </div>
+          </div>
+        )}
+
+        {messages.map((message) => {
+          switch (message.type) {
+            case "question":
+              return (
+                <QuestionMessage
+                  key={message.id}
+                  message={message}
+                  onTextSelection={handleTextSelection}
+                />
+              );
+            case "answer":
+              return (
+                <AnswerMessage
+                  key={message.id}
+                  message={message}
+                  onTextSelection={handleTextSelection}
+                />
+              );
+            case "feedback":
+              return (
+                <FeedbackMessage
+                  key={message.id}
+                  message={message}
+                  onTextSelection={handleTextSelection}
+                />
+              );
+            case "phase-transition":
+              return <PhaseTransitionMessage key={message.id} message={message} />;
+            default:
+              throw new Error(`Unknown message type`);
+          }
+        })}
+
+        {/* Only show loading indicator if nothing is currently streaming */}
+        {isLoading && !messages.some(msg =>
+          (msg.type === "feedback" || msg.type === "question") && msg.isStreaming
+        ) && <LoadingIndicator />}
+
+        <div ref={messagesEndRef} />
+      </div>
+
+      {/* Context Menu Popover */}
+      {activeContextThread && (
+        <ContextMenuPopover
+          isOpen={true}
+          position={activeContextThread.position}
+          highlightedText={activeContextThread.highlightedText}
+          onClose={handleCloseContextMenu}
+          onSubmitQuestion={handleSubmitContextQuestion}
+          thread={activeContextThread.thread}
+          isStreaming={activeContextThread.isStreaming}
+        />
+      )}
+    </>
   );
 }
 
@@ -120,8 +412,15 @@ export function MessageStream({ messages, isLoading = false }: MessageStreamProp
 
 function QuestionMessage({
   message,
+  onTextSelection,
 }: {
   message: Extract<Message, { type: "question" }>;
+  onTextSelection: (
+    event: React.MouseEvent,
+    messageId: string,
+    messageType: "question" | "answer" | "feedback",
+    fullMessage: string
+  ) => void;
 }) {
   const isStreaming = message.isStreaming ?? false;
 
@@ -144,15 +443,13 @@ function QuestionMessage({
               <Badge variant="secondary" className="text-xs">
                 {message.questionData.questionType}
               </Badge>
-              {message.questionData.targetTopic && (
-                <span className="text-xs text-muted-foreground">
-                  {message.questionData.targetTopic}
-                </span>
-              )}
             </div>
 
             {/* Question text */}
-            <div className="text-sm leading-relaxed text-foreground prose prose-sm max-w-none dark:prose-invert">
+            <div
+              className="text-sm leading-relaxed text-foreground prose prose-sm max-w-none dark:prose-invert"
+              onMouseUp={(e) => onTextSelection(e, message.id, "question", message.content)}
+            >
               <ReactMarkdown>{message.content}</ReactMarkdown>
             </div>
 
@@ -189,15 +486,25 @@ function QuestionMessage({
 
 function AnswerMessage({
   message,
+  onTextSelection,
 }: {
   message: Extract<Message, { type: "answer" }>;
+  onTextSelection: (
+    event: React.MouseEvent,
+    messageId: string,
+    messageType: "question" | "answer" | "feedback",
+    fullMessage: string
+  ) => void;
 }) {
   return (
     <div className="flex items-start gap-3 justify-end animate-fade-in">
       <div className="flex-1 max-w-3xl flex flex-col items-end">
         <Card className="bg-primary text-primary-foreground border-primary/20 shadow-sm">
           <CardContent>
-            <div className="text-sm leading-relaxed whitespace-pre-wrap">
+            <div
+              className="text-sm leading-relaxed whitespace-pre-wrap"
+              onMouseUp={(e) => onTextSelection(e, message.id, "answer", message.content)}
+            >
               {message.content}
             </div>
           </CardContent>
@@ -225,8 +532,15 @@ function AnswerMessage({
 
 function FeedbackMessage({
   message,
+  onTextSelection,
 }: {
   message: Extract<Message, { type: "feedback" }>;
+  onTextSelection: (
+    event: React.MouseEvent,
+    messageId: string,
+    messageType: "question" | "answer" | "feedback",
+    fullMessage: string
+  ) => void;
 }) {
   const isStreaming = message.isStreaming ?? false;
   const scorePercentage = message.score !== undefined ? Math.round(message.score * 100) : null;
@@ -279,7 +593,10 @@ function FeedbackMessage({
             )}
 
             {/* AI feedback text */}
-            <div className="text-sm leading-relaxed text-foreground prose prose-sm max-w-none dark:prose-invert">
+            <div
+              className="text-sm leading-relaxed text-foreground prose prose-sm max-w-none dark:prose-invert"
+              onMouseUp={(e) => onTextSelection(e, message.id, "feedback", message.content)}
+            >
               <ReactMarkdown>{message.content}</ReactMarkdown>
             </div>
 
