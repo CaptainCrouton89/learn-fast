@@ -27,6 +27,7 @@ export async function autoSaveProgress(params: {
   comprehension: number;
   targetTopic?: string;
   targetItem?: string;
+  question: string; // The question that was asked
   userAnswer: string;
   aiResponse: string;
   questionType: string;
@@ -41,6 +42,7 @@ export async function autoSaveProgress(params: {
     comprehension,
     targetTopic,
     targetItem,
+    question,
     userAnswer,
     aiResponse,
     questionType,
@@ -78,8 +80,8 @@ export async function autoSaveProgress(params: {
   const conceptProgress = conceptsProgress[conceptName!];
 
   // Update based on question type
-  if (questionType === 'concept' && targetTopic) {
-    // Update topic progress
+  if ((questionType === 'concept' || questionType === 'high-level') && targetTopic) {
+    // Update topic progress for both concept-learning and high-level phases
     updateTopicProgress(conceptProgress, targetTopic, {
       question: userAnswer,
       userAnswer,
@@ -110,11 +112,13 @@ export async function autoSaveProgress(params: {
   );
 
   // 4. Update session_memory (keep last 20 messages)
+  // Store conversation in correct order: assistant asks question, user provides answer
   const sessionMemory = typedProgress.session_memory || { messages: [], context: null };
   sessionMemory.messages.push(
-    { role: 'assistant', content: userAnswer },
-    { role: 'user', content: aiResponse }
+    { role: 'assistant', content: question }, // AI asks the question
+    { role: 'user', content: userAnswer }     // User answers the question
   );
+  // Note: aiResponse (feedback) becomes the next question in the next interaction
 
   // Keep only last 20 messages
   if (sessionMemory.messages.length > 20) {
