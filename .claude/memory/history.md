@@ -1,7 +1,67 @@
 ---
 created: 2025-10-09T22:16:40.064Z
-last_updated: 2025-10-10T09:54:16.992Z
+last_updated: 2025-10-10T10:00:55.172Z
 ---
+## 2025-10-10: planned topic-aware question context system
+
+- designed context-aware question generation system
+  - selects random topic from worst 3 performing topics
+  - provides last 3 user-assistant message pairs as general context
+  - includes up to 5 previous Q&A pairs for selected topic (no feedback)
+  - formats context as message history for AI agent
+- defined AI prompt structure for question generation
+  - system prompt: task description, difficulty level, high-level context
+  - user prompt: recent Q&A pairs on topic + request for new question
+  - context presented as if Q&A was with the agent itself
+- identified implementation requirements
+  - track topic-specific Q&A history in session_memory or concepts_progress
+  - retrieve worst 3 performing topics from concepts_progress
+  - filter and format Q&A pairs by topic for context
+  - modify question/route.ts to implement selection and context logic
+
+## 2025-10-10: implemented topic-aware question context with random selection
+
+- added targetTopic and messageType metadata to session_memory messages
+  - updated progress-tracker.ts to store targetTopic with question/answer pairs
+  - modified answer/route.ts to pass targetTopic when saving progress
+  - messageType tracks 'question', 'answer', 'feedback' for filtering
+- implemented random topic selection from worst 3 topics
+  - replaced AI-based topic selection with Math.random() for variety
+  - ensures unbiased topic coverage across learning sessions
+- added topic-specific conversation history to question generation
+  - question-selector.ts now accepts conversationHistory parameter
+  - filters messages by targetTopic and excludes feedback
+  - passes up to 5 recent Q&A pairs as context to AI
+- removed test-api.sh script (82 lines deleted)
+- marked plan as implemented in .docs/plans/topic-aware-question-context-IMPLEMENTED.md
+
+## 2025-10-10: implemented topic-aware context menu and question endpoint
+
+- created context menu UI for topic selection during learning sessions
+  - added src/components/learning/context-menu.tsx with keyboard shortcuts (Alt+1-9)
+  - integrated into learning-canvas.tsx with context state management
+  - displays current topic context and allows user to switch topics mid-session
+- implemented context-aware question API endpoint
+  - created src/app/api/courses/[courseId]/learn/context-question/route.ts
+  - generates questions filtered by user-selected topic context
+  - maintains conversation history with topic awareness for better continuity
+- enhanced AI prompting system with topic context integration
+  - updated src/ai/prompts/conceptLearning.ts, highLevel.ts, followUpQuestion.ts with topic context support
+  - modified flashcard.ts to handle context-aware memorization
+  - created src/lib/ai/ directory for AI utility consolidation
+- refactored question selector for topic-aware filtering
+  - updated src/lib/learning/question-selector.ts to accept optional topic context parameter
+  - modified tests in question-selector.test.ts for context-aware scenarios
+  - enhanced parallel-evaluator.ts and progress-tracker.ts for topic tracking
+- removed deprecated comprehension evaluation code
+  - deleted src/lib/learning/comprehension-evaluator.ts and tests (replaced by parallel-evaluator.ts)
+  - deleted streaming-evaluator.ts (functionality merged into answer endpoint)
+  - cleaned up unused evaluation patterns from previous architecture
+- updated documentation and testing infrastructure
+  - enhanced CLAUDE.md with topic context patterns and API details
+  - added test-context-question.sh and test-concept-progress.sh scripts
+  - created .docs/plans/topic-aware-question-context.md planning document
+
 ## 2025-10-10: implemented topic-aware question context with random selection
 
 - enhanced SessionMemorySchema to track topic context and message types
@@ -186,63 +246,3 @@ last_updated: 2025-10-10T09:54:16.992Z
 - removed comprehension-evaluator.ts and comprehension-evaluator.test.ts (deleted files)
   - legacy implementation only used in tests
   - superseded by parallel-evaluator.ts for production code
-  - removed from index.ts exports
-- verified all remaining AI calls are actively used
-  - parallel-evaluator.ts: 2 AI calls (feedback stream + score) - used by answer/route.ts
-  - question-selector.ts: 1 AI call (question generation) - used by question/route.ts
-  - follow-up question generation in answer/route.ts - active in streaming flow
-- updated src/lib/learning/index.ts to remove legacy evaluator exports
-
-## 2025-10-10: implemented progress circle visual feedback with transient green flash
-
-- updated progress sidebar to show blue circles by default, green flash on increase
-  - modified src/components/learning/progress-sidebar.tsx with conditional color logic
-  - circles remain blue unless mastery threshold reached
-  - added transient green flash animation when progress increases
-- enhanced learning canvas and message stream components
-  - updated src/components/learning/learning-canvas.tsx with expanded functionality
-  - significantly expanded src/components/learning/message-stream.tsx (402+ lines added)
-  - improved progress tracking and visual feedback integration
-- refined AI prompts for learning phases
-  - updated src/ai/prompts/conceptLearning.ts, followUpQuestion.ts, highLevel.ts
-  - modified src/ai/prompts/memorization/flashcard.ts for better prompt generation
-- improved question selection and progress tracking logic
-  - enhanced src/lib/learning/question-selector.ts with 155+ line changes
-  - updated src/lib/learning/progress-tracker.ts, parallel-evaluator.ts
-  - deleted deprecated src/lib/learning/streaming-evaluator.ts
-- updated API routes for learning endpoints
-  - modified src/app/api/courses/[courseId]/learn/answer/route.ts
-  - updated src/app/api/courses/[courseId]/learn/question/route.ts
-- added global CSS animations in src/app/globals.css (70 lines)
-
-## 2025-10-10: refactor context-question endpoint prompt structure
-
-- restructured context-question API prompt following best practices from prompting guide
-  - moved highlighted text and full message context to system prompt as structured XML
-  - separated message history into proper message array (assistant/user roles)
-  - changed user message to simple clarification request since context is in system
-  - added role definition and course context to system prompt
-  - implemented depth-aware response guidance (overview/standard/comprehensive)
-  - follows long-context pattern: context before instructions
-- updated src/app/api/courses/[courseId]/learn/context-question/route.ts:38-82
-  - created generateSystemPrompt() function with XML-structured context
-  - included <role>, <course_context>, <teacher_message>, <student_highlighted_text> tags
-  - added depth-based guidance for response style adaptation
-  - message history now properly flows as conversation context
-  - user query simplified to 'Please clarify this for me' (context in system)
-- improved prompt architecture aligns with anthropic best practices
-  - clear role definition establishes expert tutor identity
-  - XML tags provide structure for complex context
-  - context placement before instructions (long-context optimization)
-  - message history preserves conversational continuity
-  - positive framing with explicit teaching guidelines
-
-## 2025-10-10: removed targetTopic metadata from learning UI display
-
-- investigated targetTopic display issue in learning interface
-  - user noticed 'targetTopic: Cable properties and myelination: length constant, time constant, saltatory conduction' appearing at bottom of assistant responses
-  - clarified that targetTopic includes both concept name and subtopics (memorization items) - only concept name portion ('Cable properties and myelination') is an actual course concept
-  - subtopics like 'length constant, time constant, saltatory conduction' are memorization items from that concept's 'memorize.items' field
-  - confirmed targetTopic is used internally for question generation context but shouldn't be displayed to users
-- removed targetTopic from UI metadata display
-  - modified answer/route.ts to exclude targetTopic from metadata events sent to frontend
