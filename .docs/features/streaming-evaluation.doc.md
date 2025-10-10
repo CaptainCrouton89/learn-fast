@@ -1,7 +1,7 @@
 # Streaming Evaluation Feedback
 
 ## Overview
-Progressive AI feedback delivery for learning interactions that streams evaluation responses word-by-word, providing immediate visual feedback while synchronously completing database operations before streaming begins. This creates a responsive user experience without compromising data consistency.
+Progressive AI feedback delivery for learning interactions that evaluates answers synchronously using structured output, then streams the pre-generated response word-by-word for improved perceived responsiveness. This architecture prioritizes data consistency by completing all AI evaluation and database operations before streaming begins, while maintaining an engaging user experience through progressive disclosure.
 
 ## User Perspective
 When users submit an answer, they see:
@@ -12,7 +12,7 @@ When users submit an answer, they see:
 5. Once complete, the comprehension score badge (0-100%) and progress bar appear with color-coded styling
 6. The next question loads automatically in the same conversational flow
 
-This progressive disclosure reduces perceived latency compared to waiting for a complete response, even though database operations complete synchronously before streaming begins.
+This progressive disclosure reduces perceived latency, creating a responsive feel even though the AI evaluation completes synchronously before streaming begins. The word-by-word reveal gives users time to process feedback naturally.
 
 ## Data Flow
 
@@ -21,13 +21,13 @@ This progressive disclosure reduces perceived latency compared to waiting for a 
    - Streaming feedback message created with `isStreaming: true` flag
    - POST request sent to `/api/courses/[courseId]/learn` with action `"submit-answer"`
 
-2. API route receives request (`route.ts:86-238`)
-   - **Phase 1**: Evaluate answer using `streamObject` from Vercel AI SDK
-     - Calls `evaluateAnswer()` which returns a stream
-     - Awaits `evaluationStream.object` to get complete score before proceeding
-     - Score needed for database operations in Phase 2
+2. API route receives request (`route.ts:93-246`)
+   - **Phase 1**: Evaluate answer using `generateObject` from Vercel AI SDK
+     - Calls `evaluateAnswer()` which **awaits** complete structured response (lines 110-120)
+     - Returns `{ object }` with `comprehension`, `response`, and optional `targetTopic`
+     - Score and feedback text are both available immediately for next phases
 
-3. **Phase 2**: All database operations complete synchronously (route.ts:116-190)
+3. **Phase 2**: All database operations complete synchronously (route.ts:122-197)
    - Saves progress via `autoSaveProgress()` with comprehension score
    - Records SM-2 flashcard attempt if applicable
    - Checks phase transition logic via `checkPhaseTransition()`
@@ -35,9 +35,9 @@ This progressive disclosure reduces perceived latency compared to waiting for a 
    - Fetches updated progress data
    - Generates next question with updated context
 
-4. **Phase 3**: Stream response to client (route.ts:192-238)
+4. **Phase 3**: Stream pre-generated response to client (route.ts:199-246)
    - Creates ReadableStream with SSE (Server-Sent Events) format
-   - Splits evaluation response into words
+   - Splits evaluation response (already complete) into words
    - Streams each word as `text-delta` event with 30ms delay
    - Sends final `metadata` event with score, nextQuestion, transition info
    - Sends `[DONE]` signal to close stream
@@ -61,31 +61,48 @@ This progressive disclosure reduces perceived latency compared to waiting for a 
 ## Implementation
 
 ### Key Files
-- `src/lib/learning/comprehension-evaluator.ts` - AI evaluation with `streamObject`
-  - Changed from `generateObject` to `streamObject` for progressive response
-  - Returns `StreamObjectResult` instead of awaited object
-  - Same evaluation schema (comprehension: 0-1, response: string, targetTopic: optional)
 
-- `src/app/api/courses/[courseId]/learn/route.ts` - 3-phase streaming pattern
-  - Phase 1 (lines 100-113): Evaluate answer, await complete score
-  - Phase 2 (lines 116-190): All DB operations synchronously
-  - Phase 3 (lines 192-238): Stream SSE response with text deltas + metadata
+**Backend: AI Evaluation**
+- `src/lib/learning/comprehension-evaluator.ts` (lines 8-61)
+  - **Changed from `streamObject` to `generateObject`** for synchronous structured output
+  - Returns awaited `{ object }` with complete evaluation data
+  - Uses `EvaluationSchema` with Zod descriptions for better AI guidance:
+    - `comprehension`: 0-1 score with description "Comprehension score from 0 (no understanding) to 1 (complete mastery)"
+    - `response`: Feedback text with description "Detailed feedback for the student explaining their answer quality"
+    - `targetTopic`: Optional topic identifier for concept-learning phase
+  - Changed from `messages` array to single `prompt` string for simpler API usage
+  - Function signature changed from `function` to `async function` to await result
 
-- `src/components/learning/learning-canvas.tsx` - ReadableStream consumption
+**Backend: API Route**
+- `src/app/api/courses/[courseId]/learn/route.ts` (lines 93-246)
+  - **Phase 1** (lines 107-120): `await evaluateAnswer()` gets complete evaluation synchronously
+    - Changed from `evaluationStream = evaluateAnswer()` to `evaluationResult = await evaluateAnswer()`
+    - Changed from `await evaluationStream.object` to `evaluationResult.object`
+    - Evaluation completes before any streaming begins
+  - **Phase 2** (lines 122-197): All DB operations use evaluation score/feedback
+  - **Phase 3** (lines 199-246): Stream pre-generated response word-by-word
+    - `evaluation.response.split(' ')` splits already-complete feedback
+    - Each word sent as SSE event with 30ms artificial delay
+    - Metadata includes `nextQuestion` generated with updated progress
+
+**Frontend: Stream Consumption**
+- `src/components/learning/learning-canvas.tsx`
   - Creates streaming message with `isStreaming: true` (lines 211-226)
   - Processes SSE stream chunks (lines 249-315)
   - Accumulates content progressively (line 289)
   - Finalizes message when stream completes (lines 318-331)
   - Handles stream errors with partial content display (lines 354-373)
 
-- `src/components/learning/message-stream.tsx` - Streaming UI indicators
+**Frontend: Streaming UI**
+- `src/components/learning/message-stream.tsx`
   - FeedbackMessage component (lines 213-286)
   - Conditional skeleton loaders during streaming (line 242)
   - Pulsing avatar animation (lines 225-228)
   - TypingIndicator component with animated dots (lines 339-368)
   - Score badge/progress bar only shown when complete (lines 256-266)
 
-- `src/lib/learning/types.ts` - Type definitions
+**Types**
+- `src/lib/learning/types.ts`
   - Message type with `isStreaming?: boolean` flag (line 44)
   - Discriminated union for all message types (lines 21-54)
 
@@ -97,10 +114,10 @@ This progressive disclosure reduces perceived latency compared to waiting for a 
 ### SSE Format
 Server sends Server-Sent Events with `data:` prefix:
 ```typescript
-// Text streaming
+// Text streaming (pre-generated response split into words)
 data: {"type":"text-delta","content":"word "}
 
-// Final metadata
+// Final metadata (includes score and next question)
 data: {"type":"metadata","score":0.85,"nextQuestion":{...},"transitioned":false}
 
 // Completion signal
@@ -109,13 +126,15 @@ data: [DONE]
 
 ## Configuration
 - Environment variables: `OPENAI_API_KEY` - required for AI evaluation
-- Streaming delay: 30ms per word (hardcoded in route.ts:209)
-- Model: `gpt-4.1` via OpenAI (comprehension-evaluator.ts:47)
+- Streaming delay: 30ms per word (hardcoded in route.ts:215)
+- Model: `gpt-4.1` via OpenAI (comprehension-evaluator.ts:54)
 
 ## Usage Example
+
+### Backend: Structured Evaluation + Manual Streaming
 ```typescript
-// Backend: Evaluate and stream response
-const evaluationStream = evaluateAnswer({
+// Evaluate answer synchronously (returns complete result)
+const evaluationResult = await evaluateAnswer({
   question: "What is recursion?",
   userAnswer: "A function that calls itself",
   phase: "concept-learning",
@@ -124,10 +143,17 @@ const evaluationStream = evaluateAnswer({
   topics: ["Base case", "Recursive case"],
 });
 
-// Wait for complete score (needed for DB operations)
-const evaluation = await evaluationStream.object;
+const evaluation = evaluationResult.object;
+// evaluation = {
+//   comprehension: 0.85,
+//   response: "Good answer! You've identified the core concept...",
+//   targetTopic: "Recursive case"
+// }
 
-// Stream response to client
+// Use score for database operations
+await autoSaveProgress({ comprehension: evaluation.comprehension, ... });
+
+// Stream pre-generated response to client
 const stream = new ReadableStream({
   async start(controller) {
     const words = evaluation.response.split(' ');
@@ -146,8 +172,8 @@ const stream = new ReadableStream({
 });
 ```
 
+### Frontend: Stream Consumption
 ```typescript
-// Frontend: Consume stream
 const response = await fetch('/api/courses/123/learn', {
   method: 'POST',
   body: JSON.stringify({
@@ -195,8 +221,89 @@ while (true) {
   6. Phase transition message shown if applicable
   7. All messages persist to localStorage and auto-scroll to bottom
 
+## Architecture Decision: Why generateObject Instead of streamObject?
+
+### The Switch from streamObject to generateObject
+
+**Original Implementation (commit efd25b4)**:
+- Used `streamObject()` to stream evaluation as it was generated
+- Awaited `evaluationStream.object` to get complete result for DB operations
+- Required waiting for full AI response before database writes
+
+**Current Implementation**:
+- Uses `generateObject()` to get complete evaluation synchronously
+- Simulates streaming by splitting pre-generated response word-by-word
+- All data available immediately for consistent database operations
+
+### Why This Pattern?
+
+**1. Data Consistency First**
+- Database operations require the complete evaluation score
+- Progress tracking, SM-2 scheduling, and phase transitions all depend on the score
+- Synchronous evaluation ensures all DB writes use consistent data
+- No risk of partial evaluation affecting progress calculations
+
+**2. Simplified Error Handling**
+- If AI evaluation fails, entire request fails before streaming
+- No partial state where stream starts but evaluation incomplete
+- Cleaner error boundaries (evaluation vs. streaming vs. DB)
+
+**3. Predictable Performance**
+- `generateObject` completes before response starts
+- Total latency is known: evaluation + DB + streaming
+- No race conditions between streaming and DB operations
+
+**4. Streaming Still Provides UX Value**
+- Word-by-word reveal creates natural reading pace
+- Progressive disclosure reduces perceived wait time
+- Skeleton loaders and typing indicators engage user during evaluation
+- User doesn't notice that response is pre-generated vs. live-streamed
+
+### Trade-offs
+
+**What We Gained**:
+- Synchronous evaluation makes DB operations deterministic
+- Simpler code flow (no stream management during evaluation)
+- Easier to test (no async stream state)
+- Error handling is clearer (fail before stream or fail during stream)
+
+**What We Gave Up**:
+- True streaming evaluation (response appears as AI generates)
+- Slightly longer wait before first word appears (~1-2s for gpt-4.1 evaluation)
+- Cannot show partial feedback if evaluation times out
+
+**Why This Trade-off Makes Sense**:
+- Database consistency is more important than streaming latency
+- 30ms word delay masks the fact that response is pre-generated
+- Learning feedback benefits from complete context (full evaluation before DB updates)
+- Simpler architecture reduces bugs in critical learning flow
+
+### Alternative Considered: True Streaming with Partial State
+
+Could use `streamObject()` and save partial evaluations:
+```typescript
+// NOT IMPLEMENTED - shows alternative approach
+const stream = streamObject({ ... });
+for await (const partialObject of stream.partialObjectStream) {
+  if (partialObject.comprehension) {
+    // Save partial score to DB
+  }
+}
+```
+
+**Why We Rejected This**:
+- Partial scores could change as stream continues (0.6 → 0.8)
+- Database updates might use incorrect scores
+- SM-2 scheduling depends on final score, not intermediate values
+- Added complexity for minimal UX improvement
+
+### Conclusion
+
+The `generateObject` + simulated streaming pattern prioritizes **data correctness** and **code simplicity** over **streaming latency**. The 30ms word-by-word reveal provides sufficient progressive disclosure for good UX, while synchronous evaluation ensures all database operations use consistent, complete evaluation data.
+
 ## Related Documentation
 - Requirements: `.docs/requirements/interactive-learning-requirements.md` (FR-LF-3: AI evaluation)
 - Architecture: `.docs/features/interactive-learning-system.doc.md` (overall system design)
 - API: `.docs/features/learn-api-route.doc.md` (endpoint documentation)
 - Component: `src/components/learning/progress-sidebar-README.md` (sidebar UI)
+- AI SDK: [Vercel AI SDK - generateObject](https://sdk.vercel.ai/docs/reference/ai-sdk-core/generate-object)
