@@ -38,10 +38,10 @@ export async function GET(
       user = authUser;
     }
 
-    // Get course data
+    // Get course data with metadata
     const { data: course, error: courseError } = await supabase
       .from("courses")
-      .select("name, course_data")
+      .select("name, course_data, metadata")
       .eq("id", courseId)
       .eq("user_id", user.id)
       .single();
@@ -58,6 +58,7 @@ export async function GET(
     }
 
     const courseData = courseDataResult.data;
+    const courseMetadata = course.metadata as { depth: string };
 
     // Get progress data
     const { data: progressData, error: progressError } = await supabase
@@ -76,8 +77,31 @@ export async function GET(
 
     const progress = progressData as unknown as CourseProgress;
 
-    // Select next question using algorithm
-    const question = await selectNextQuestion(progress, courseData);
+    // Extract conversation history
+    const sessionMemory = progress.session_memory?.messages || [];
+    const recentContext = sessionMemory.slice(-6);
+
+    // Select next question using algorithm with user preferences
+    const question = await selectNextQuestion(
+      progress,
+      courseData,
+      courseMetadata.depth,
+      progress.existing_understanding || 'Some - I know the basics',
+      progress.time_available || '1week',
+      recentContext
+    );
+
+    // Update current_concept in database if the question includes a concept
+    // This ensures the answer endpoint knows which concept to track progress for
+    if (question.concept && question.concept !== progress.current_concept) {
+      await supabase
+        .from("course_progress")
+        .update({
+          current_concept: question.concept,
+        })
+        .eq("course_id", courseId)
+        .eq("user_id", user.id);
+    }
 
     return NextResponse.json(question);
   } catch (error) {

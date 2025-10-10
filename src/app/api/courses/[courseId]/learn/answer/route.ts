@@ -1,15 +1,16 @@
-import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/utils/supabase/server";
-import { CourseJSONSchema } from "@/types/course";
-import { evaluateAnswerParallel } from "@/lib/learning/parallel-evaluator";
-import { autoSaveProgress } from "@/lib/learning/progress-tracker";
-import { checkPhaseTransition } from "@/lib/learning/phase-manager";
-import { recordFlashcardAttempt } from "@/lib/learning/sm2-scheduler";
-import { streamText } from 'ai';
-import { openai } from '@ai-sdk/openai';
 import { followUpQuestionPrompts } from '@/ai/prompts/followUpQuestion';
+import { getDevUser, shouldBypassAuth } from "@/lib/auth/dev-auth";
+import { evaluateAnswerParallel } from "@/lib/learning/parallel-evaluator";
+import { checkPhaseTransition } from "@/lib/learning/phase-manager";
+import { autoSaveProgress } from "@/lib/learning/progress-tracker";
+import { getUnmasteredHighLevelTopics } from "@/lib/learning/question-selector";
+import { recordFlashcardAttempt } from "@/lib/learning/sm2-scheduler";
 import type { CourseProgress } from "@/types/course";
-import { shouldBypassAuth, getDevUser } from "@/lib/auth/dev-auth";
+import { CourseJSONSchema } from "@/types/course";
+import { createClient } from "@/utils/supabase/server";
+import { openai } from '@ai-sdk/openai';
+import { streamText } from 'ai';
+import { NextRequest, NextResponse } from "next/server";
 
 /**
  * POST /api/courses/[courseId]/learn/answer
@@ -100,6 +101,13 @@ export async function POST(
       );
     }
 
+    if (!concept) {
+      return NextResponse.json(
+        { error: "Missing concept - this is required for progress tracking" },
+        { status: 400 }
+      );
+    }
+
     // Get concept from course data
     const currentConcept = courseData.concepts.find(
       (c) => c.name === concept
@@ -141,16 +149,18 @@ export async function POST(
           // Start score task immediately (will send score event when ready)
           const scoreTask = (async () => {
             try {
-              scoreResult = await scorePromise;
+              const result = await scorePromise;
+              scoreResult = result;
               const scoreChunk = `data: ${JSON.stringify({
                 type: 'score',
-                score: scoreResult.comprehension
+                score: result.comprehension
               })}\n\n`;
               controller.enqueue(encoder.encode(scoreChunk));
               scoreComplete = true;
             } catch (error) {
               console.error("Score generation error:", error);
               // Send default score on error
+              scoreResult = { comprehension: 0.5 };
               const scoreChunk = `data: ${JSON.stringify({
                 type: 'score',
                 score: 0.5
@@ -182,8 +192,9 @@ export async function POST(
           // ============================================================
           // PHASE 4: Database operations (after both AI calls complete)
           // ============================================================
-          const comprehension = scoreResult?.comprehension ?? 0.5;
-          const targetTopic = scoreResult?.targetTopic;
+          // scoreResult is guaranteed to be set by scoreTask (error handler sets default)
+          const comprehension = scoreResult!.comprehension;
+          const targetTopic = scoreResult!.targetTopic;
 
           try {
             // Auto-save progress
@@ -235,9 +246,9 @@ export async function POST(
             // Update conversation history in session_memory
             const updatedMessages = [
               ...conversationHistory,
-              { role: "assistant", content: questionData.question },
-              { role: "user", content: userAnswer },
-              { role: "assistant", content: feedbackText },
+              { role: "assistant" as const, content: questionData.question, targetTopic, messageType: "question" as const },
+              { role: "user" as const, content: userAnswer, targetTopic, messageType: "answer" as const },
+              { role: "assistant" as const, content: feedbackText, messageType: "feedback" as const },
             ];
 
             await supabase
@@ -246,7 +257,7 @@ export async function POST(
                 session_memory: {
                   ...progress.session_memory,
                   messages: updatedMessages,
-                },
+                } as never, // Type assertion to handle Supabase Json type
               })
               .eq("course_id", courseId)
               .eq("user_id", user.id);
@@ -257,8 +268,14 @@ export async function POST(
             try {
               // Get unmastered topics for concept-learning phase
               const conceptProgress = progress.concepts_progress?.[concept];
+              // Mastered topics are those with currentComprehension >= 0.8
+              const masteredTopics = conceptProgress
+                ? Object.values(conceptProgress.topicProgress)
+                    .filter(tp => tp.currentComprehension >= 0.8)
+                    .map(tp => tp.topicName)
+                : [];
               const unmasteredTopics = currentConcept?.["high-level"]?.filter(
-                (topic) => !conceptProgress?.masteredTopics?.includes(topic)
+                (topic) => !masteredTopics.includes(topic)
               ) || [];
 
               // Select appropriate prompt based on phase
@@ -267,15 +284,23 @@ export async function POST(
 
               switch (phase) {
                 case 'initialization':
-                case 'high-level':
+                case 'high-level': {
+                  // Calculate unmastered topics for follow-up
+                  const unmasteredHighLevel = getUnmasteredHighLevelTopics(
+                    progress.concepts_progress || {},
+                    courseData.concepts
+                  );
+
                   questionSystemPrompt = followUpQuestionPrompts.highLevel(
                     course.name,
                     currentConcept?.["high-level"] || [],
                     comprehension,
                     userLevel,
-                    updatedMessages
+                    updatedMessages,
+                    unmasteredHighLevel
                   );
                   break;
+                }
 
                 case 'concept-learning':
                   questionSystemPrompt = followUpQuestionPrompts.conceptLearning(
@@ -304,7 +329,7 @@ export async function POST(
 
               // Stream follow-up question
               const questionResult = await streamText({
-                model: openai('gpt-4.1'),
+                model: openai('gpt-4.1-mini'),
                 messages: [
                   {
                     role: "system",
@@ -322,13 +347,22 @@ export async function POST(
               }
 
               // ============================================================
-              // PHASE 6: Send completion metadata
+              // PHASE 6: Send completion metadata with updated progress
               // ============================================================
+              // Fetch updated progress to send to client for real-time sync
+              const { data: updatedProgress } = await supabase
+                .from("course_progress")
+                .select("concepts_progress, current_concept, current_phase")
+                .eq("course_id", courseId)
+                .eq("user_id", user.id)
+                .single();
+
               const metadataChunk = `data: ${JSON.stringify({
                 type: 'metadata',
                 transitioned: transitionCheck.shouldTransition,
                 newPhase: transitionCheck.nextPhase,
                 transitionReason: transitionCheck.reason,
+                updatedProgress: updatedProgress || undefined,
               })}\n\n`;
               controller.enqueue(encoder.encode(metadataChunk));
 

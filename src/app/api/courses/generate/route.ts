@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
       .insert({
         user_id: user.id,
         name,
-        description: `${courseData.concepts.length} concepts covering ${courseData.concepts.map(c => c.name).join(", ")}`,
+        description: `${courseData.concepts.length} concepts covering ${courseData.concepts.map((c: { name: string }) => c.name).join(", ")}`,
         directory_path: "/",
         course_data: courseData,
         metadata,
