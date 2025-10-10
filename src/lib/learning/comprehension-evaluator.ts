@@ -5,21 +5,20 @@
  * Based on: .docs/requirements/interactive-learning-requirements.md FR-LF-3
  */
 
-import { generateObject } from 'ai';
+import { streamObject } from 'ai';
 import { openai } from '@ai-sdk/openai';
 import { z } from 'zod';
-import { EvaluationData } from './types';
 import { highLevelPrompts, conceptLearningPrompts, flashcardPrompts } from '@/ai/prompts';
 
 // Evaluation schema for structured AI response
-const EvaluationSchema = z.object({
+export const EvaluationSchema = z.object({
   comprehension: z.number().min(0).max(1),
   response: z.string(),
   targetTopic: z.string().optional(), // For concept-learning phase
 });
 
 /**
- * Evaluate user answer using AI and return comprehension score
+ * Evaluate user answer using AI with streaming support
  *
  * Scoring Scale:
  * - 0.0-0.2: No understanding (reset SM-2 interval to 1)
@@ -27,8 +26,10 @@ const EvaluationSchema = z.object({
  * - 0.4-0.6: Partial understanding (repeat at current interval)
  * - 0.6-0.8: Good understanding (increase interval, ease * 3)
  * - 0.8-1.0: Strong mastery (long interval, ease * 5)
+ *
+ * @returns StreamObjectResult for progressive evaluation streaming
  */
-export async function evaluateAnswer(params: {
+export function evaluateAnswer(params: {
   question: string;
   userAnswer: string;
   phase: string;
@@ -36,13 +37,13 @@ export async function evaluateAnswer(params: {
   conceptName?: string;
   topics?: string[];
   fields?: string[]; // For flashcard evaluation
-}): Promise<EvaluationData> {
+}) {
   const { question, userAnswer, phase, courseName, conceptName, topics, fields } = params;
 
   // Select appropriate evaluation prompt
   const systemPrompt = getEvaluationPrompt(phase, courseName, conceptName, topics, fields);
 
-  const { object } = await generateObject({
+  return streamObject({
     model: openai('gpt-4.1'),
     schema: EvaluationSchema,
     messages: [
@@ -50,13 +51,8 @@ export async function evaluateAnswer(params: {
       { role: 'assistant', content: question },
       { role: 'user', content: userAnswer },
     ],
+    output: 'object',
   });
-
-  return {
-    score: object.comprehension,
-    response: object.response,
-    targetTopic: object.targetTopic,
-  };
 }
 
 /**

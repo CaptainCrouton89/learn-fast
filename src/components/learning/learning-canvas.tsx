@@ -1,15 +1,12 @@
 "use client";
 
-import { useReducer, useEffect, useState } from "react";
-import {
-  learningReducer,
-  initialLearningState,
-} from "@/lib/learning/learning-reducer";
-import type { LearningState, QuestionData, EvaluationData } from "@/lib/learning/types";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Card } from "@/components/ui/card";
+import { MessageStream, type Message } from "./message-stream";
 import { Loader2, AlertCircle } from "lucide-react";
+import { Card } from "@/components/ui/card";
+import type { QuestionData, EvaluationData } from "@/lib/learning/types";
 
 interface LearningCanvasProps {
   courseId: string;
@@ -17,32 +14,164 @@ interface LearningCanvasProps {
   currentConcept?: string;
 }
 
+// ============================================================================
+// Local Storage Keys
+// ============================================================================
+
+function getMessagesKey(courseId: string): string {
+  return `messages-${courseId}`;
+}
+
+function getNextQuestionKey(courseId: string): string {
+  return `nextQuestion-${courseId}`;
+}
+
+// ============================================================================
+// Message Conversion Helpers
+// ============================================================================
+
+function convertSessionMemoryToMessages(
+  sessionMemory: Array<{ role: "user" | "assistant"; content: string }>
+): Message[] {
+  const messages: Message[] = [];
+
+  for (let i = 0; i < sessionMemory.length; i++) {
+    const msg = sessionMemory[i];
+
+    // Pattern: assistant messages are questions/feedback, user messages are answers
+    if (msg.role === "assistant") {
+      // Determine if it's a question or feedback based on context
+      // Questions typically come before user answers
+      const nextMsg = sessionMemory[i + 1];
+
+      if (nextMsg && nextMsg.role === "user") {
+        // This is a question with a user answer following
+        messages.push({
+          id: `q-${i}`,
+          role: "assistant",
+          type: "question",
+          content: msg.content,
+          // We don't have full questionData from history, create minimal version
+          questionData: {
+            question: msg.content,
+            questionType: "concept", // Default assumption
+          },
+          timestamp: new Date(Date.now() - (sessionMemory.length - i) * 60000),
+        });
+      } else {
+        // This is feedback (follows a user answer)
+        messages.push({
+          id: `f-${i}`,
+          role: "assistant",
+          type: "feedback",
+          content: msg.content,
+          score: 0.7, // Default score, we don't have historical scores
+          timestamp: new Date(Date.now() - (sessionMemory.length - i) * 60000),
+        });
+      }
+    } else {
+      // User message - this is an answer
+      messages.push({
+        id: `a-${i}`,
+        role: "user",
+        type: "answer",
+        content: msg.content,
+        timestamp: new Date(Date.now() - (sessionMemory.length - i) * 60000),
+      });
+    }
+  }
+
+  return messages;
+}
+
+// ============================================================================
+// Learning Canvas Component
+// ============================================================================
+
 export function LearningCanvas({
   courseId,
   currentPhase,
   currentConcept,
 }: LearningCanvasProps) {
-  const [state, dispatch] = useReducer(learningReducer, initialLearningState);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [answer, setAnswer] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isInitializing, setIsInitializing] = useState(true);
+  const [error, setError] = useState<Error | null>(null);
+  const [currentQuestion, setCurrentQuestion] = useState<QuestionData | null>(null);
 
-  // Load initial question on mount or when concept changes
+  // ============================================================================
+  // Initialize: Load conversation history
+  // ============================================================================
+
   useEffect(() => {
-    loadNextQuestion();
+    initializeConversation();
   }, [courseId, currentConcept]);
 
-  async function loadNextQuestion() {
+  async function initializeConversation() {
+    setIsInitializing(true);
+    setError(null);
+
     try {
-      // Check if we have a cached next question from submit-answer response
-      const cachedQuestionStr = sessionStorage.getItem(`nextQuestion-${courseId}`);
+      // 1. Try to load messages from localStorage first
+      const cachedMessagesStr = localStorage.getItem(getMessagesKey(courseId));
+      if (cachedMessagesStr) {
+        try {
+          const cachedMessages: Message[] = JSON.parse(cachedMessagesStr);
+          // Convert timestamp strings back to Date objects
+          const hydratedMessages = cachedMessages.map(msg => ({
+            ...msg,
+            timestamp: new Date(msg.timestamp),
+          }));
+          setMessages(hydratedMessages);
+        } catch (e) {
+          console.error("Failed to parse cached messages:", e);
+          localStorage.removeItem(getMessagesKey(courseId));
+        }
+      }
+
+      // 2. Check for cached next question from previous submit-answer
+      const cachedQuestionStr = sessionStorage.getItem(getNextQuestionKey(courseId));
       if (cachedQuestionStr) {
-        sessionStorage.removeItem(`nextQuestion-${courseId}`);
+        sessionStorage.removeItem(getNextQuestionKey(courseId));
         const questionData: QuestionData = JSON.parse(cachedQuestionStr);
-        dispatch({ type: "LOAD_QUESTION", question: questionData });
+        addQuestionMessage(questionData);
+        setCurrentQuestion(questionData);
+        setIsInitializing(false);
         return;
       }
 
-      // Fall back to separate get-question API call
+      // 3. Fetch progress data to get session memory
+      const progressResponse = await fetch(`/api/courses/${courseId}/progress`);
+      if (progressResponse.ok) {
+        const result = await progressResponse.json();
+        const progressData = result.data;
+
+        // Convert session_memory to messages if we don't have cached ones
+        if (!cachedMessagesStr && progressData.session_memory?.messages) {
+          const historyMessages = convertSessionMemoryToMessages(
+            progressData.session_memory.messages
+          );
+          setMessages(historyMessages);
+          persistMessages(historyMessages);
+        }
+      }
+
+      // 4. If no pending question in history, fetch the first question
+      await loadNextQuestion();
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error("Failed to initialize conversation"));
+    } finally {
+      setIsInitializing(false);
+    }
+  }
+
+  // ============================================================================
+  // Load Next Question
+  // ============================================================================
+
+  async function loadNextQuestion() {
+    try {
       const response = await fetch(`/api/courses/${courseId}/learn`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -58,20 +187,43 @@ export function LearningCanvas({
       }
 
       const questionData: QuestionData = await response.json();
-      dispatch({ type: "LOAD_QUESTION", question: questionData });
-    } catch (error) {
-      dispatch({
-        type: "ERROR",
-        error: error instanceof Error ? error : new Error("Unknown error"),
-      });
+      addQuestionMessage(questionData);
+      setCurrentQuestion(questionData);
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error("Failed to load question"));
     }
   }
 
-  async function handleSubmitAnswer() {
-    if (!answer.trim() || state.status !== "question") return;
+  // ============================================================================
+  // Submit Answer
+  // ============================================================================
 
+  async function handleSubmitAnswer() {
+    if (!answer.trim() || !currentQuestion) return;
+
+    const userAnswer = answer.trim();
+    setAnswer(""); // Clear input immediately for better UX
     setIsSubmitting(true);
-    dispatch({ type: "SUBMIT_ANSWER", answer: answer.trim() });
+
+    // Add user message immediately
+    addUserMessage(userAnswer);
+
+    // Create streaming feedback message with initial empty content
+    const streamingMessageId = `f-${Date.now()}`;
+    const streamingMessage: Message = {
+      id: streamingMessageId,
+      role: "assistant",
+      type: "feedback",
+      content: "",
+      isStreaming: true,
+      timestamp: new Date(),
+    };
+
+    setMessages((prev) => {
+      const updated = [...prev, streamingMessage];
+      persistMessages(updated);
+      return updated;
+    });
 
     try {
       const response = await fetch(`/api/courses/${courseId}/learn`, {
@@ -81,8 +233,8 @@ export function LearningCanvas({
           action: "submit-answer",
           phase: currentPhase,
           concept: currentConcept,
-          userAnswer: answer.trim(),
-          questionData: state.status === "question" ? state.data : undefined,
+          userAnswer,
+          questionData: currentQuestion,
         }),
       });
 
@@ -90,272 +242,492 @@ export function LearningCanvas({
         throw new Error("Failed to evaluate answer");
       }
 
-      const evaluationData: EvaluationData & {
+      if (!response.body) {
+        throw new Error("No response body");
+      }
+
+      // Read the stream progressively
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let accumulatedContent = "";
+      let finalData: {
+        score?: number;
+        nextQuestion?: QuestionData | null;
         transitioned?: boolean;
         newPhase?: string;
         transitionReason?: string;
-        nextQuestion?: QuestionData | null;
-      } = await response.json();
+      } = {};
 
-      // Store next question for later use
-      if (evaluationData.nextQuestion) {
-        // Cache the next question to avoid double API call
-        sessionStorage.setItem(
-          `nextQuestion-${courseId}`,
-          JSON.stringify(evaluationData.nextQuestion)
-        );
-      }
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
 
-      // Check for phase transition
-      if (evaluationData.transitioned && evaluationData.newPhase) {
-        dispatch({
-          type: "PHASE_TRANSITION",
-          from: currentPhase,
-          to: evaluationData.newPhase,
-          reason: evaluationData.transitionReason || "Mastery threshold reached",
+          if (done) {
+            break;
+          }
+
+          // Decode the chunk
+          const chunk = decoder.decode(value, { stream: true });
+          const lines = chunk.split("\n");
+
+          for (const line of lines) {
+            if (!line.trim() || !line.startsWith("data: ")) {
+              continue;
+            }
+
+            const data = line.slice(6); // Remove "data: " prefix
+
+            if (data === "[DONE]") {
+              continue;
+            }
+
+            try {
+              const parsed = JSON.parse(data);
+
+              // Handle text delta
+              if (parsed.type === "text-delta" && parsed.content) {
+                accumulatedContent += parsed.content;
+
+                // Update streaming message with accumulated content
+                setMessages((prev) =>
+                  prev.map((msg) =>
+                    msg.id === streamingMessageId
+                      ? { ...msg, content: accumulatedContent }
+                      : msg
+                  )
+                );
+              }
+
+              // Handle metadata (score, nextQuestion, etc.)
+              if (parsed.type === "metadata") {
+                finalData = {
+                  score: parsed.score,
+                  nextQuestion: parsed.nextQuestion,
+                  transitioned: parsed.transitioned,
+                  newPhase: parsed.newPhase,
+                  transitionReason: parsed.transitionReason,
+                };
+              }
+            } catch (parseError) {
+              console.error("Failed to parse stream chunk:", parseError);
+            }
+          }
+        }
+
+        // Finalize the streaming message with complete data
+        setMessages((prev) => {
+          const updated = prev.map((msg) =>
+            msg.id === streamingMessageId
+              ? {
+                  ...msg,
+                  content: accumulatedContent,
+                  score: finalData.score,
+                  isStreaming: false,
+                }
+              : msg
+          );
+          persistMessages(updated);
+          return updated;
         });
-      } else {
-        dispatch({
-          type: "SHOW_FEEDBACK",
-          evaluation: {
-            score: evaluationData.score,
-            response: evaluationData.response,
-            targetTopic: evaluationData.targetTopic,
-            keyInsights: evaluationData.keyInsights,
-            relatedConcepts: evaluationData.relatedConcepts,
-          },
-        });
-      }
 
-      setAnswer("");
-    } catch (error) {
-      dispatch({
-        type: "ERROR",
-        error: error instanceof Error ? error : new Error("Unknown error"),
-      });
+        // Handle phase transition
+        if (finalData.transitioned && finalData.newPhase) {
+          addPhaseTransitionMessage(
+            currentPhase,
+            finalData.newPhase,
+            finalData.transitionReason || "Mastery threshold reached"
+          );
+        }
+
+        // Add next question if available
+        if (finalData.nextQuestion) {
+          sessionStorage.setItem(
+            getNextQuestionKey(courseId),
+            JSON.stringify(finalData.nextQuestion)
+          );
+          addQuestionMessage(finalData.nextQuestion);
+          setCurrentQuestion(finalData.nextQuestion);
+        } else {
+          // Load next question separately if not included
+          await loadNextQuestion();
+        }
+      } catch (streamError) {
+        // Handle stream errors - show partial content with error
+        setMessages((prev) => {
+          const updated = prev.map((msg) =>
+            msg.id === streamingMessageId
+              ? {
+                  ...msg,
+                  content:
+                    accumulatedContent ||
+                    "Error: Failed to receive complete feedback",
+                  isStreaming: false,
+                }
+              : msg
+          );
+          persistMessages(updated);
+          return updated;
+        });
+
+        throw streamError;
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error("Failed to submit answer"));
+      // Re-add the answer back to input on error
+      setAnswer(userAnswer);
     } finally {
       setIsSubmitting(false);
     }
   }
 
-  function handleContinue() {
-    dispatch({ type: "CONTINUE" });
-    loadNextQuestion();
+  // ============================================================================
+  // Skip Question
+  // ============================================================================
+
+  async function handleSkip() {
+    // TODO: Implement skip logic with backend
+    // For now, just load next question
+    setIsSubmitting(true);
+    try {
+      await loadNextQuestion();
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error("Failed to skip question"));
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
-  function handleSkip() {
-    dispatch({ type: "SKIP_QUESTION" });
-    loadNextQuestion();
-  }
+  // ============================================================================
+  // I Don't Know
+  // ============================================================================
 
-  function handleIDontKnow() {
-    dispatch({ type: "I_DONT_KNOW" });
-    // TODO: Show explanation immediately with comprehension = 0
-  }
+  async function handleIDontKnow() {
+    if (!currentQuestion) return;
 
-  // Render based on state
-  return (
-    <div className="h-full flex flex-col p-6 gap-6">
-      {/* Loading state */}
-      {state.status === "loading" && (
-        <div className="flex-1 flex items-center justify-center">
-          <div className="flex flex-col items-center gap-4">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">
-              Loading next question...
-            </p>
-          </div>
-        </div>
-      )}
+    // Add user message indicating they don't know
+    addUserMessage("I don't know");
+    setIsSubmitting(true);
 
-      {/* Question state */}
-      {state.status === "question" && (
-        <>
-          <Card className="p-6">
-            <div className="space-y-4">
-              {/* Question type badge */}
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-medium px-2 py-1 rounded-md bg-primary/10 text-primary">
-                  {state.data.questionType}
-                </span>
-                {state.data.targetTopic && (
-                  <span className="text-xs text-muted-foreground">
-                    Topic: {state.data.targetTopic}
-                  </span>
-                )}
-              </div>
+    // Create streaming feedback message with initial empty content
+    const streamingMessageId = `f-${Date.now()}`;
+    const streamingMessage: Message = {
+      id: streamingMessageId,
+      role: "assistant",
+      type: "feedback",
+      content: "",
+      isStreaming: true,
+      timestamp: new Date(),
+    };
 
-              {/* Question text */}
-              <div className="text-lg leading-relaxed">
-                {state.data.question}
-              </div>
+    setMessages((prev) => {
+      const updated = [...prev, streamingMessage];
+      persistMessages(updated);
+      return updated;
+    });
 
-              {/* Hint (if shown) */}
-              {state.hint && (
-                <div className="p-4 rounded-md bg-muted border">
-                  <p className="text-sm font-medium mb-2">💡 Hint:</p>
-                  <p className="text-sm text-muted-foreground">{state.hint}</p>
-                </div>
-              )}
-            </div>
-          </Card>
+    try {
+      // Submit with special flag or just as a regular answer
+      const response = await fetch(`/api/courses/${courseId}/learn`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "submit-answer",
+          phase: currentPhase,
+          concept: currentConcept,
+          userAnswer: "I don't know",
+          questionData: currentQuestion,
+        }),
+      });
 
-          {/* Answer input */}
-          <div className="space-y-4">
-            <Textarea
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-              placeholder="Type your answer here..."
-              className="min-h-[150px] resize-none"
-              disabled={isSubmitting}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && e.ctrlKey) {
-                  handleSubmitAnswer();
+      if (!response.ok) {
+        throw new Error("Failed to get explanation");
+      }
+
+      if (!response.body) {
+        throw new Error("No response body");
+      }
+
+      // Read the stream progressively
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let accumulatedContent = "";
+      let finalData: {
+        score?: number;
+        nextQuestion?: QuestionData | null;
+      } = {};
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+
+          if (done) {
+            break;
+          }
+
+          // Decode the chunk
+          const chunk = decoder.decode(value, { stream: true });
+          const lines = chunk.split("\n");
+
+          for (const line of lines) {
+            if (!line.trim() || !line.startsWith("data: ")) {
+              continue;
+            }
+
+            const data = line.slice(6); // Remove "data: " prefix
+
+            if (data === "[DONE]") {
+              continue;
+            }
+
+            try {
+              const parsed = JSON.parse(data);
+
+              // Handle text delta
+              if (parsed.type === "text-delta" && parsed.content) {
+                accumulatedContent += parsed.content;
+
+                // Update streaming message with accumulated content
+                setMessages((prev) =>
+                  prev.map((msg) =>
+                    msg.id === streamingMessageId
+                      ? { ...msg, content: accumulatedContent }
+                      : msg
+                  )
+                );
+              }
+
+              // Handle metadata (score, nextQuestion, etc.)
+              if (parsed.type === "metadata") {
+                finalData = {
+                  score: parsed.score,
+                  nextQuestion: parsed.nextQuestion,
+                };
+              }
+            } catch (parseError) {
+              console.error("Failed to parse stream chunk:", parseError);
+            }
+          }
+        }
+
+        // Finalize the streaming message with complete data
+        setMessages((prev) => {
+          const updated = prev.map((msg) =>
+            msg.id === streamingMessageId
+              ? {
+                  ...msg,
+                  content: accumulatedContent,
+                  score: finalData.score,
+                  isStreaming: false,
                 }
-              }}
-            />
+              : msg
+          );
+          persistMessages(updated);
+          return updated;
+        });
 
-            <div className="flex items-center gap-2">
-              <Button
-                onClick={handleSubmitAnswer}
-                disabled={!answer.trim() || isSubmitting}
-                className="flex-1"
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Evaluating...
-                  </>
-                ) : (
-                  "Submit Answer"
-                )}
-              </Button>
+        // Load next question
+        if (finalData.nextQuestion) {
+          sessionStorage.setItem(
+            getNextQuestionKey(courseId),
+            JSON.stringify(finalData.nextQuestion)
+          );
+          addQuestionMessage(finalData.nextQuestion);
+          setCurrentQuestion(finalData.nextQuestion);
+        } else {
+          await loadNextQuestion();
+        }
+      } catch (streamError) {
+        // Handle stream errors - show partial content with error
+        setMessages((prev) => {
+          const updated = prev.map((msg) =>
+            msg.id === streamingMessageId
+              ? {
+                  ...msg,
+                  content:
+                    accumulatedContent ||
+                    "Error: Failed to receive complete explanation",
+                  isStreaming: false,
+                }
+              : msg
+          );
+          persistMessages(updated);
+          return updated;
+        });
 
-              <Button
-                variant="outline"
-                onClick={handleSkip}
-                disabled={isSubmitting}
-              >
-                Skip
-              </Button>
+        throw streamError;
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error("Failed to process request"));
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
 
-              <Button
-                variant="outline"
-                onClick={handleIDontKnow}
-                disabled={isSubmitting}
-              >
-                I Don't Know
-              </Button>
-            </div>
+  // ============================================================================
+  // Message Helpers
+  // ============================================================================
 
-            <p className="text-xs text-muted-foreground text-center">
-              Press Ctrl+Enter to submit
-            </p>
-          </div>
-        </>
-      )}
+  function addQuestionMessage(questionData: QuestionData) {
+    const newMessage: Message = {
+      id: `q-${Date.now()}`,
+      role: "assistant",
+      type: "question",
+      content: questionData.question,
+      questionData,
+      timestamp: new Date(),
+    };
 
-      {/* Evaluating state */}
-      {state.status === "evaluating" && (
-        <div className="flex-1 flex items-center justify-center">
-          <div className="flex flex-col items-center gap-4">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            <p className="text-sm text-muted-foreground">
-              Evaluating your answer...
-            </p>
-          </div>
+    setMessages((prev) => {
+      const updated = [...prev, newMessage];
+      persistMessages(updated);
+      return updated;
+    });
+  }
+
+  function addUserMessage(content: string) {
+    const newMessage: Message = {
+      id: `a-${Date.now()}`,
+      role: "user",
+      type: "answer",
+      content,
+      timestamp: new Date(),
+    };
+
+    setMessages((prev) => {
+      const updated = [...prev, newMessage];
+      persistMessages(updated);
+      return updated;
+    });
+  }
+
+
+  function addPhaseTransitionMessage(from: string, to: string, reason: string) {
+    const newMessage: Message = {
+      id: `t-${Date.now()}`,
+      role: "system",
+      type: "phase-transition",
+      from,
+      to,
+      reason,
+      timestamp: new Date(),
+    };
+
+    setMessages((prev) => {
+      const updated = [...prev, newMessage];
+      persistMessages(updated);
+      return updated;
+    });
+  }
+
+  function persistMessages(msgs: Message[]) {
+    // Keep only last 50 messages to prevent bloat
+    const trimmed = msgs.slice(-50);
+    localStorage.setItem(getMessagesKey(courseId), JSON.stringify(trimmed));
+  }
+
+  // ============================================================================
+  // Render
+  // ============================================================================
+
+  // Initial loading state
+  if (isInitializing) {
+    return (
+      <div className="h-full flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          <p className="text-sm text-muted-foreground">Initializing learning session...</p>
         </div>
-      )}
+      </div>
+    );
+  }
 
-      {/* Feedback state */}
-      {state.status === "feedback" && (
-        <>
-          <Card className="p-6 space-y-4">
-            {/* Comprehension score */}
-            <div className="flex items-center justify-between pb-4 border-b">
-              <span className="text-sm font-medium">Comprehension Score</span>
-              <div className="flex items-center gap-2">
-                <div className="w-48 h-2 bg-secondary rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-primary transition-all"
-                    style={{
-                      width: `${state.evaluation.score * 100}%`,
-                    }}
-                  />
-                </div>
-                <span className="text-sm font-semibold">
-                  {Math.round(state.evaluation.score * 100)}%
-                </span>
-              </div>
+  // Error state
+  if (error) {
+    return (
+      <div className="h-full flex items-center justify-center p-6">
+        <Card className="p-6 max-w-md">
+          <div className="flex items-start gap-4">
+            <AlertCircle className="h-6 w-6 text-destructive mt-0.5 flex-shrink-0" />
+            <div className="space-y-2">
+              <h3 className="font-semibold text-destructive">Something went wrong</h3>
+              <p className="text-sm text-muted-foreground">{error.message}</p>
+              <Button
+                onClick={() => {
+                  setError(null);
+                  initializeConversation();
+                }}
+                variant="outline"
+              >
+                Try Again
+              </Button>
             </div>
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
-            {/* AI feedback */}
-            <div className="prose prose-sm max-w-none">
-              <p className="leading-relaxed">{state.evaluation.response}</p>
-            </div>
+  // Main conversational UI
+  return (
+    <div className="h-full flex flex-col">
+      {/* Message stream - grows to fill space */}
+      <div className="flex-1 flex flex-col overflow-hidden">
+        <MessageStream messages={messages} isLoading={isSubmitting} />
+      </div>
 
-            {/* Key insights */}
-            {state.evaluation.keyInsights &&
-              state.evaluation.keyInsights.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-sm font-medium">Key Takeaways:</p>
-                  <ul className="space-y-1">
-                    {state.evaluation.keyInsights.map((insight, i) => (
-                      <li key={i} className="text-sm text-muted-foreground">
-                        • {insight}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-          </Card>
+      {/* Answer input - fixed at bottom */}
+      <div className="border-t p-4 bg-background">
+        <Textarea
+          value={answer}
+          onChange={(e) => setAnswer(e.target.value)}
+          placeholder="Type your answer here..."
+          className="min-h-[120px] resize-none mb-3"
+          disabled={isSubmitting || !currentQuestion}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              handleSubmitAnswer();
+            }
+          }}
+        />
 
-          <Button onClick={handleContinue} size="lg" className="w-full">
-            Continue
+        <div className="flex items-center gap-2">
+          <Button
+            onClick={handleSubmitAnswer}
+            disabled={!answer.trim() || isSubmitting || !currentQuestion}
+            className="flex-1"
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                Evaluating...
+              </>
+            ) : (
+              "Submit Answer"
+            )}
           </Button>
-        </>
-      )}
 
-      {/* Phase transition state */}
-      {state.status === "phase-transition" && (
-        <div className="flex-1 flex items-center justify-center">
-          <Card className="p-8 max-w-md text-center space-y-4">
-            <div className="text-4xl">🎉</div>
-            <h2 className="text-2xl font-bold">Phase Complete!</h2>
-            <p className="text-muted-foreground">
-              Transitioning from{" "}
-              <span className="font-semibold">{state.from}</span> to{" "}
-              <span className="font-semibold">{state.to}</span>
-            </p>
-            <p className="text-sm text-muted-foreground">{state.reason}</p>
-            <Button onClick={handleContinue} size="lg">
-              Continue to Next Phase
-            </Button>
-          </Card>
-        </div>
-      )}
+          <Button
+            variant="outline"
+            onClick={handleSkip}
+            disabled={isSubmitting || !currentQuestion}
+          >
+            Skip
+          </Button>
 
-      {/* Error state */}
-      {state.status === "error" && (
-        <div className="flex-1 flex items-center justify-center">
-          <Card className="p-6 max-w-md">
-            <div className="flex items-start gap-4">
-              <AlertCircle className="h-6 w-6 text-destructive mt-0.5" />
-              <div className="space-y-2">
-                <h3 className="font-semibold text-destructive">
-                  Something went wrong
-                </h3>
-                <p className="text-sm text-muted-foreground">
-                  {state.error.message}
-                </p>
-                <Button onClick={loadNextQuestion} variant="outline">
-                  Try Again
-                </Button>
-              </div>
-            </div>
-          </Card>
+          <Button
+            variant="outline"
+            onClick={handleIDontKnow}
+            disabled={isSubmitting || !currentQuestion}
+          >
+            I Don&apos;t Know
+          </Button>
         </div>
-      )}
+
+        <p className="text-xs text-muted-foreground text-center mt-2">
+          Press Ctrl+Enter (or Cmd+Enter) to submit
+        </p>
+      </div>
     </div>
   );
 }

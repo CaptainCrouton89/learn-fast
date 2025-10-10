@@ -39,8 +39,9 @@ export type Message =
       role: "assistant";
       type: "feedback";
       content: string;
-      score: number;
+      score?: number;
       timestamp: Date;
+      isStreaming?: boolean;
     }
   | {
       id: string;
@@ -65,10 +66,10 @@ export function MessageStream({ messages, isLoading = false }: MessageStreamProp
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Auto-scroll to bottom when new messages arrive
+  // Auto-scroll to bottom when new messages arrive or content updates (streaming)
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length]);
+  }, [messages]);
 
   return (
     <div
@@ -214,13 +215,17 @@ function FeedbackMessage({
 }: {
   message: Extract<Message, { type: "feedback" }>;
 }) {
-  const scorePercentage = Math.round(message.score * 100);
-  const scoreColor = getScoreColor(scorePercentage);
+  const isStreaming = message.isStreaming ?? false;
+  const scorePercentage = message.score !== undefined ? Math.round(message.score * 100) : null;
+  const scoreColor = scorePercentage !== null ? getScoreColor(scorePercentage) : null;
 
   return (
     <div className="flex items-start gap-3 animate-fade-in">
       <div className="flex-shrink-0 mt-1">
-        <div className="h-8 w-8 rounded-full bg-accent/10 flex items-center justify-center">
+        <div className={cn(
+          "h-8 w-8 rounded-full flex items-center justify-center",
+          isStreaming ? "bg-accent/10 animate-pulse" : "bg-accent/10"
+        )}>
           <Sparkles className="h-4 w-4 text-accent" />
         </div>
       </div>
@@ -233,31 +238,40 @@ function FeedbackMessage({
               <span className="text-sm font-medium text-foreground">
                 Comprehension Score
               </span>
-              <Badge
-                className={cn(
-                  "text-sm font-semibold px-3 py-1",
-                  scoreColor.badge
-                )}
-              >
-                {scorePercentage}%
-              </Badge>
+              {isStreaming ? (
+                <Skeleton className="h-7 w-16 rounded-md" />
+              ) : scorePercentage !== null && scoreColor ? (
+                <Badge
+                  className={cn(
+                    "text-sm font-semibold px-3 py-1",
+                    scoreColor.badge
+                  )}
+                >
+                  {scorePercentage}%
+                </Badge>
+              ) : null}
             </div>
 
-            {/* Progress bar */}
-            <div className="w-full h-2 bg-secondary rounded-full overflow-hidden">
-              <div
-                className={cn(
-                  "h-full transition-all duration-500 ease-out rounded-full",
-                  scoreColor.progress
-                )}
-                style={{ width: `${scorePercentage}%` }}
-              />
-            </div>
+            {/* Progress bar - only show when streaming is complete */}
+            {!isStreaming && scorePercentage !== null && scoreColor && (
+              <div className="w-full h-2 bg-secondary rounded-full overflow-hidden">
+                <div
+                  className={cn(
+                    "h-full transition-all duration-500 ease-out rounded-full",
+                    scoreColor.progress
+                  )}
+                  style={{ width: `${scorePercentage}%` }}
+                />
+              </div>
+            )}
 
             {/* AI feedback text */}
             <div className="text-sm leading-relaxed text-foreground">
               {message.content}
             </div>
+
+            {/* Typing indicator - only shown during streaming */}
+            {isStreaming && <TypingIndicator />}
           </CardContent>
         </Card>
 
@@ -314,6 +328,41 @@ function PhaseTransitionMessage({
           </div>
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+// ============================================================================
+// Typing Indicator Component
+// ============================================================================
+
+function TypingIndicator() {
+  return (
+    <div className="flex items-center gap-1 pt-1">
+      <span className="text-xs text-muted-foreground">AI is typing</span>
+      <div className="flex gap-1 ml-1">
+        <span
+          className="w-1.5 h-1.5 bg-accent rounded-full"
+          style={{
+            animation: 'typing-pulse 1.4s ease-in-out infinite',
+            animationDelay: '0ms'
+          }}
+        />
+        <span
+          className="w-1.5 h-1.5 bg-accent rounded-full"
+          style={{
+            animation: 'typing-pulse 1.4s ease-in-out infinite',
+            animationDelay: '200ms'
+          }}
+        />
+        <span
+          className="w-1.5 h-1.5 bg-accent rounded-full"
+          style={{
+            animation: 'typing-pulse 1.4s ease-in-out infinite',
+            animationDelay: '400ms'
+          }}
+        />
+      </div>
     </div>
   );
 }

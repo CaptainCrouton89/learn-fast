@@ -96,8 +96,10 @@ export async function POST(
         (c) => c.name === concept
       );
 
-      // Evaluate answer
-      const evaluation = await evaluateAnswer({
+      // ===================================================================
+      // PHASE 1: Evaluate answer (get score for DB operations)
+      // ===================================================================
+      const evaluationStream = evaluateAnswer({
         question: questionData.question,
         userAnswer,
         phase,
@@ -107,13 +109,20 @@ export async function POST(
         fields: currentConcept?.memorize.fields,
       });
 
+      // Wait for complete evaluation to get score
+      const evaluation = await evaluationStream.object;
+
+      // ===================================================================
+      // PHASE 2: All database operations (must complete before streaming)
+      // ===================================================================
+
       // Auto-save progress
       await autoSaveProgress({
         userId: user.id,
         courseId,
         phase,
         conceptName: concept,
-        comprehension: evaluation.score,
+        comprehension: evaluation.comprehension,
         targetTopic: evaluation.targetTopic,
         targetItem: questionData.targetItem,
         userAnswer,
@@ -121,14 +130,14 @@ export async function POST(
         questionType: questionData.questionType,
       });
 
-      // If flashcard, also record SM-2 attempt
+      // If flashcard, record SM-2 attempt
       if (questionData.questionType === "flashcard" && questionData.targetItem) {
         await recordFlashcardAttempt({
           userId: user.id,
           courseId,
           conceptName: concept,
           itemName: questionData.targetItem,
-          comprehension: evaluation.score,
+          comprehension: evaluation.comprehension,
           userAnswer,
           aiResponse: evaluation.response,
         });
@@ -179,16 +188,53 @@ export async function POST(
         // Frontend can fall back to separate get-question call
       }
 
-      return NextResponse.json({
-        score: evaluation.score,
-        response: evaluation.response,
-        targetTopic: evaluation.targetTopic,
-        keyInsights: evaluation.keyInsights,
-        relatedConcepts: evaluation.relatedConcepts,
-        transitioned: transitionCheck.shouldTransition,
-        newPhase: transitionCheck.nextPhase,
-        transitionReason: transitionCheck.reason,
-        nextQuestion,
+      // ===================================================================
+      // PHASE 3: Stream response with evaluation text and metadata
+      // ===================================================================
+
+      // Create a readable stream to send SSE format
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          try {
+            // Stream the feedback text word by word
+            const words = evaluation.response.split(' ');
+            for (const word of words) {
+              const chunk = `data: ${JSON.stringify({
+                type: 'text-delta',
+                content: word + ' '
+              })}\n\n`;
+              controller.enqueue(encoder.encode(chunk));
+              // Small delay to simulate streaming
+              await new Promise(resolve => setTimeout(resolve, 30));
+            }
+
+            // Send metadata when streaming completes
+            const metadataChunk = `data: ${JSON.stringify({
+              type: 'metadata',
+              score: evaluation.comprehension,
+              nextQuestion,
+              transitioned: transitionCheck.shouldTransition,
+              newPhase: transitionCheck.nextPhase,
+              transitionReason: transitionCheck.reason,
+            })}\n\n`;
+            controller.enqueue(encoder.encode(metadataChunk));
+
+            // Send done signal
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            controller.close();
+          } catch (error) {
+            controller.error(error);
+          }
+        },
+      });
+
+      return new Response(stream, {
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          'Connection': 'keep-alive',
+        },
       });
     }
 
