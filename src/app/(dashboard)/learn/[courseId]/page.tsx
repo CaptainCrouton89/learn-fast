@@ -2,8 +2,8 @@
 
 import { useEffect, useState, use } from "react";
 import { useRouter } from "next/navigation";
-import { ChatInterface } from "@/components/learning/chat-interface";
-import { CourseOutline } from "@/components/learning/course-outline";
+import { LearningCanvas } from "@/components/learning/learning-canvas";
+import { ProgressSidebar } from "@/components/learning/progress-sidebar";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Menu, X } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -131,22 +131,47 @@ export default function LearnPage({
             </Button>
           </SheetTrigger>
           <SheetContent side="right" className="p-0 w-80">
-            <CourseOutline />
+            <ProgressSidebar
+              course={{
+                name: course.name,
+                concepts: course.course_data.concepts,
+              }}
+              progress={progress}
+              onConceptSelect={(conceptName) => {
+                // TODO: Implement concept navigation
+                console.log("Selected concept:", conceptName);
+                setSidebarOpen(false);
+              }}
+            />
           </SheetContent>
         </Sheet>
       </header>
 
       {/* Main content */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Desktop sidebar */}
-        <aside className="hidden lg:block w-80">
-          <CourseOutline />
-        </aside>
-
-        {/* Chat interface */}
-        <main className="flex-1">
-          <ChatInterface />
+        {/* Learning canvas */}
+        <main className="flex-1 overflow-auto">
+          <LearningCanvas
+            courseId={courseId}
+            currentPhase={progress.current_phase || "initialization"}
+            currentConcept={progress.current_concept || undefined}
+          />
         </main>
+
+        {/* Desktop sidebar - fixed on right */}
+        <aside className="hidden lg:block w-80 border-l bg-muted/30">
+          <ProgressSidebar
+            course={{
+              name: course.name,
+              concepts: course.course_data.concepts,
+            }}
+            progress={progress}
+            onConceptSelect={(conceptName) => {
+              // TODO: Implement concept navigation
+              console.log("Selected concept:", conceptName);
+            }}
+          />
+        </aside>
       </div>
     </div>
   );
