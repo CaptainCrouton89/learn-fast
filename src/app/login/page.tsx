@@ -47,7 +47,7 @@ export default function LoginPage() {
 
         if (error) throw error;
 
-        router.push('/private');
+        router.push('/dashboard');
         router.refresh();
       }
     } catch (error) {
