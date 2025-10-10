@@ -26,6 +26,16 @@ export async function checkPhaseTransition(
   const { current_phase, current_concept, concepts_progress } = progress;
 
   switch (current_phase) {
+    case 'initialization': {
+      // Automatically transition from initialization to high-level phase
+      // This happens after the first question is asked
+      return {
+        shouldTransition: true,
+        nextPhase: 'high-level',
+        reason: 'Starting high-level overview',
+      };
+    }
+
     case 'high-level': {
       // Calculate average comprehension across all high-level topics
       const topics = course.concepts.flatMap((c) => c['high-level']);

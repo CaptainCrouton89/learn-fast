@@ -21,6 +21,11 @@ export async function selectNextQuestion(
   const { current_phase, current_concept, concepts_progress } = progress;
 
   switch (current_phase) {
+    case 'initialization':
+      // Initialization phase should start with high-level questions
+      // This is the first question when a course is started
+      return generateHighLevelQuestion(course, progress);
+
     case 'high-level':
       return generateHighLevelQuestion(course, progress);
 
