@@ -18,7 +18,7 @@ export async function generateCourse({
 
   try {
     const { object } = await generateObject({
-      model: openai("gpt-4.1"),
+      model: openai("gpt-5"),
       schema: CourseJSONSchema,
       prompt,
     });
@@ -30,13 +30,17 @@ export async function generateCourse({
   }
 }
 
-export function estimateCourseHours(course: CourseJSON): number {
-  const totalMinutes = course.modules.reduce((total, module) => {
-    const moduleMinutes = module.lessons.reduce((lessonTotal, lesson) => {
-      return lessonTotal + lesson.estimatedMinutes;
-    }, 0);
-    return total + moduleMinutes;
-  }, 0);
+export function estimateCourseHours(preferences: CoursePreferences): number {
+  const timeMapping: Record<CoursePreferences["timeAvailable"], number> = {
+    "15min": 0.25,
+    "30min": 0.5,
+    "1hour": 1,
+    "3hours": 3,
+    "1day": 8,
+    "3days": 24,
+    "1week": 40,
+    "2weeks": 80,
+  };
 
-  return Math.round((totalMinutes / 60) * 10) / 10; // Round to 1 decimal place
+  return timeMapping[preferences.timeAvailable];
 }

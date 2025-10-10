@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/utils/supabase/server";
-import { GenerateCourseRequestSchema } from "@/types/course";
+import { GenerateCourseRequestSchema, CourseMetadataSchema } from "@/types/course";
 import { generateCourse, estimateCourseHours } from "@/lib/ai/course-generator";
 
 export async function POST(request: NextRequest) {
@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
 
     if (!validationResult.success) {
       return NextResponse.json(
-        { error: "Invalid request", details: validationResult.error.errors },
+        { error: "Invalid request", details: validationResult.error.issues },
         { status: 400 }
       );
     }
@@ -37,7 +37,16 @@ export async function POST(request: NextRequest) {
       courseName: name,
     });
 
-    const estimatedHours = estimateCourseHours(courseData);
+    const estimatedHours = estimateCourseHours(preferences);
+
+    // Construct and validate metadata
+    const metadata = CourseMetadataSchema.parse({
+      source_type: validationResult.data.contentType,
+      sources: [content],
+      depth: preferences.depth,
+      estimated_hours: estimatedHours,
+      generated_at: new Date().toISOString(),
+    });
 
     // Save course to database
     const { data: course, error: dbError } = await supabase
@@ -45,16 +54,10 @@ export async function POST(request: NextRequest) {
       .insert({
         user_id: user.id,
         name,
-        description: courseData.description,
+        description: `${courseData.concepts.length} concepts covering ${courseData.concepts.map(c => c.name).join(", ")}`,
         directory_path: "/",
         course_data: courseData,
-        metadata: {
-          source_type: validationResult.data.contentType,
-          sources: [content],
-          depth: preferences.depth,
-          estimated_hours: estimatedHours,
-          generated_at: new Date().toISOString(),
-        },
+        metadata,
       })
       .select()
       .single();

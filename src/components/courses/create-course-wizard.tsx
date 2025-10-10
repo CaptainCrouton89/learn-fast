@@ -57,7 +57,7 @@ export function CreateCourseWizard({
       content: "",
       preferences: {
         depth: "standard",
-        timeAvailable: "days",
+        timeAvailable: "1day",
         priorKnowledge: "",
       },
     },
@@ -266,9 +266,14 @@ export function CreateCourseWizard({
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          <SelectItem value="hours">Hours - 2-4h</SelectItem>
-                          <SelectItem value="days">Days - 8-12h</SelectItem>
-                          <SelectItem value="weeks">Weeks - 20+h</SelectItem>
+                          <SelectItem value="15min">15 Minutes</SelectItem>
+                          <SelectItem value="30min">30 Minutes</SelectItem>
+                          <SelectItem value="1hour">1 Hour</SelectItem>
+                          <SelectItem value="3hours">3 Hours</SelectItem>
+                          <SelectItem value="1day">1 Day (~8h)</SelectItem>
+                          <SelectItem value="3days">3 Days (~24h)</SelectItem>
+                          <SelectItem value="1week">1 Week (~40h)</SelectItem>
+                          <SelectItem value="2weeks">2 Weeks (~80h)</SelectItem>
                         </SelectContent>
                       </Select>
                       <FormMessage />

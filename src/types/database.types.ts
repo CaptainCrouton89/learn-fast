@@ -44,42 +44,57 @@ export type Database = {
           completed_at: string | null
           completed_lessons: string[] | null
           completed_modules: number[] | null
+          concepts_progress: Json | null
           course_id: string
+          current_concept: string | null
           current_lesson: number
           current_module: number
+          current_phase: string | null
+          existing_understanding: string | null
           id: string
           last_accessed_at: string
           performance: Json | null
           session_memory: Json | null
           started_at: string
+          time_available: string | null
           user_id: string
         }
         Insert: {
           completed_at?: string | null
           completed_lessons?: string[] | null
           completed_modules?: number[] | null
+          concepts_progress?: Json | null
           course_id: string
+          current_concept?: string | null
           current_lesson?: number
           current_module?: number
+          current_phase?: string | null
+          existing_understanding?: string | null
           id?: string
           last_accessed_at?: string
           performance?: Json | null
           session_memory?: Json | null
           started_at?: string
+          time_available?: string | null
           user_id: string
         }
         Update: {
           completed_at?: string | null
           completed_lessons?: string[] | null
           completed_modules?: number[] | null
+          concepts_progress?: Json | null
           course_id?: string
+          current_concept?: string | null
           current_lesson?: number
           current_module?: number
+          current_phase?: string | null
+          existing_understanding?: string | null
           id?: string
           last_accessed_at?: string
           performance?: Json | null
           session_memory?: Json | null
           started_at?: string
+          time_available?: string | null
           user_id?: string
         }
         Relationships: [
@@ -136,7 +151,34 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      get_concept_comprehension: {
+        Args: { concept_name: string; concepts_progress_data: Json }
+        Returns: number
+      }
+      get_concept_count: {
+        Args: { data: Json }
+        Returns: number
+      }
+      get_course_name_from_data: {
+        Args: { data: Json }
+        Returns: string
+      }
+      get_course_progress_percentage: {
+        Args: { concepts_progress_data: Json; total_concepts: number }
+        Returns: number
+      }
+      get_due_flashcard_items: {
+        Args: {
+          concept_name: string
+          concepts_progress_data: Json
+          current_position: number
+        }
+        Returns: Json
+      }
+      get_estimated_hours: {
+        Args: { data: Json }
+        Returns: number
+      }
     }
     Enums: {
       [_ in never]: never

@@ -131,13 +131,7 @@ export default function LearnPage({
             </Button>
           </SheetTrigger>
           <SheetContent side="right" className="p-0 w-80">
-            <CourseOutline
-              course={course.course_data}
-              currentModule={progress.current_module}
-              currentLesson={progress.current_lesson}
-              completedLessons={progress.completed_lessons}
-              onSelectLesson={handleSelectLesson}
-            />
+            <CourseOutline />
           </SheetContent>
         </Sheet>
       </header>
@@ -146,23 +140,12 @@ export default function LearnPage({
       <div className="flex-1 flex overflow-hidden">
         {/* Desktop sidebar */}
         <aside className="hidden lg:block w-80">
-          <CourseOutline
-            course={course.course_data}
-            currentModule={progress.current_module}
-            currentLesson={progress.current_lesson}
-            completedLessons={progress.completed_lessons}
-            onSelectLesson={handleSelectLesson}
-          />
+          <CourseOutline />
         </aside>
 
         {/* Chat interface */}
         <main className="flex-1">
-          <ChatInterface
-            courseId={courseId}
-            moduleIndex={progress.current_module}
-            lessonIndex={progress.current_lesson}
-            onProgressUpdate={updateProgress}
-          />
+          <ChatInterface />
         </main>
       </div>
     </div>

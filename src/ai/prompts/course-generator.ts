@@ -1,93 +1,313 @@
 import { CoursePreferences } from "@/types/course";
 
+/**
+ * Generates a course creation prompt that produces CourseJSON matching the new schema.
+ *
+ * Output Schema:
+ * {
+ *   name: string,
+ *   concepts: [{
+ *     name: string,
+ *     "high-level": string[],
+ *     memorize: {
+ *       fields: string[],
+ *       items: string[]
+ *     }
+ *   }],
+ *   "drawing-connections": string[],
+ *   metadata: { version, generatedBy, totalEstimatedHours }
+ * }
+ */
 export function getCourseGenerationPrompt(
   content: string,
   preferences: CoursePreferences,
   courseName: string
 ): string {
-  const depthInstructions = {
-    overview: "Create a high-level overview focusing on key concepts and main ideas. Keep lessons concise and conceptual.",
-    standard: "Create a comprehensive course with detailed explanations, examples, and practice exercises. Balance depth with efficiency.",
-    comprehensive: "Create an in-depth course with thorough explanations, multiple examples, advanced topics, and extensive practice."
+  // Map time to concept/connection counts and time estimates
+  const timeScaling = {
+    "15min": {
+      concepts: "1-2",
+      connections: "2-3",
+      hours: 0.25,
+      intensity: "Quick 15-Minute",
+    },
+    "30min": {
+      concepts: "2-3",
+      connections: "3-4",
+      hours: 0.5,
+      intensity: "Quick 30-Minute",
+    },
+    "1hour": {
+      concepts: "2-3",
+      connections: "3-4",
+      hours: 1,
+      intensity: "1-Hour Focused",
+    },
+    "3hours": {
+      concepts: "3-4",
+      connections: "4-5",
+      hours: 3,
+      intensity: "3-Hour Deep Dive",
+    },
+    "1day": {
+      concepts: "3-4",
+      connections: "4-5",
+      hours: 8,
+      intensity: "Full-Day Intensive",
+    },
+    "3days": {
+      concepts: "4-5",
+      connections: "5-6",
+      hours: 18,
+      intensity: "3-Day Comprehensive",
+    },
+    "1week": {
+      concepts: "4-5",
+      connections: "5-6",
+      hours: 30,
+      intensity: "1-Week Mastery",
+    },
+    "2weeks": {
+      concepts: "5-7",
+      connections: "6-8",
+      hours: 60,
+      intensity: "2-Week Complete",
+    },
   };
 
-  const timeInstructions = {
-    hours: "Design for quick learning - aim for 2-4 hours total. Focus on essential concepts.",
-    days: "Design for learning over several days - aim for 8-12 hours total. Include good depth and practice.",
-    weeks: "Design for thorough learning over weeks - aim for 20+ hours total. Include advanced topics and extensive practice."
+  const timeConfig = timeScaling[preferences.timeAvailable];
+
+  // Map depth to detail instructions
+  const depthGuidelines = {
+    overview: {
+      description: "High-level, concise, conceptual overview",
+      focus: "Essential principles and key ideas only",
+      detail: "Minimal - focus on understanding core concepts",
+    },
+    standard: {
+      description: "Balanced depth with good coverage",
+      focus: "Core concepts with practical applications",
+      detail: "Moderate - include examples and key details",
+    },
+    comprehensive: {
+      description: "In-depth, extensive, thorough exploration",
+      focus: "Complete coverage with advanced topics and edge cases",
+      detail: "Maximum - include nuances, exceptions, and deep analysis",
+    },
   };
 
-  return `You are an expert course designer. Generate a structured, comprehensive course based on the following content.
+  const depthConfig = depthGuidelines[preferences.depth];
 
-COURSE NAME: ${courseName}
+  return `<role>
+You are an expert curriculum designer specializing in time-optimized, structured learning experiences. You create courses as JSON data that will be used in an adaptive learning system.
+</role>
 
-CONTENT TO TEACH:
+<context>
+Course Name: ${courseName}
+Time Available: ${preferences.timeAvailable} (${timeConfig.hours} hours)
+Depth Level: ${preferences.depth}
+${preferences.priorKnowledge ? `Prior Knowledge: ${preferences.priorKnowledge}` : ""}
+</context>
+
+<source-content>
 ${content}
+</source-content>
 
-LEARNING PREFERENCES:
-- Depth Level: ${preferences.depth} - ${depthInstructions[preferences.depth]}
-- Time Available: ${preferences.timeAvailable} - ${timeInstructions[preferences.timeAvailable]}
-${preferences.priorKnowledge ? `- Prior Knowledge: ${preferences.priorKnowledge}` : ""}
+<output-schema>
+Generate a JSON object matching this EXACT structure:
 
-REQUIREMENTS:
-1. Create a minimum of 3 modules, each with 2-10 lessons
-2. Each lesson should have:
-   - Clear, engaging content that teaches the concept
-   - A list of key concepts covered
-   - At least one interactive exercise (question, exercise, or reflection)
-   - Realistic time estimate in minutes
+{
+  "name": string,              // Include time estimate (e.g., "${timeConfig.intensity} Guide to X")
+  "concepts": [                // ${timeConfig.concepts} concepts total
+    {
+      "name": string,          // Concept name
+      "high-level": string[],  // High-level topics/principles for this concept
+      "memorize": {
+        "fields": string[],    // 3-4 domain-specific field names (NOT "Term", "Definition")
+        "items": string[]      // Items to memorize across those fields
+      }
+    }
+  ],
+  "drawing-connections": string[],  // ${timeConfig.connections} synthesis scenarios
+  "metadata": {
+    "version": "1.0",
+    "generatedBy": "AI Course Generator",
+    "totalEstimatedHours": ${timeConfig.hours}
+  }
+}
+</output-schema>
 
-3. Modules should:
-   - Build progressively on each other
-   - Have clear titles and descriptions
-   - Include prerequisites if needed
+<time-scaling-requirements>
+**Concept Count**: ${timeConfig.concepts} concepts (strict limit)
+**Connection Count**: ${timeConfig.connections} scenarios (strict limit)
+**Per-Concept Allocation**: ~${Math.floor((timeConfig.hours * 60) / parseInt(timeConfig.concepts.split("-")[1] || "2"))} minutes each
 
-4. Exercises should:
-   - Test understanding of the lesson content
-   - Provide clear evaluation criteria
-   - Be appropriate for the lesson's complexity level
+Scale memorization items within each concept:
+- 15-30min: 3-5 items per concept (essentials only)
+- 1-3 hours: 5-8 items per concept (practical focus)
+- 1+ days: 8-12 items per concept (comprehensive coverage)
+</time-scaling-requirements>
 
-5. The course should:
-   - Match the requested depth and time constraints
-   - Be engaging and conversational in tone
-   - Focus on practical understanding, not just theory
+<depth-guidelines>
+**Level**: ${preferences.depth}
+**Approach**: ${depthConfig.description}
+**Focus**: ${depthConfig.focus}
+**Detail**: ${depthConfig.detail}
 
-Generate a complete, structured course that someone could use to master this topic. Make it interactive and designed for conversation-based learning with an AI tutor.`;
+${
+  preferences.depth === "overview"
+    ? "- Keep high-level arrays concise (2-3 items)\n- Focus on conceptual understanding\n- Minimal memorization items"
+    : preferences.depth === "standard"
+    ? "- Balanced high-level coverage (3-5 items)\n- Mix theory and application\n- Moderate memorization items"
+    : "- Extensive high-level exploration (5-8 items)\n- Deep theoretical and practical coverage\n- Maximum memorization items within time limits"
+}
+</depth-guidelines>
+
+<domain-adaptation>
+Analyze the subject matter and adapt the memorization vs conceptual balance:
+
+**Science/Medical**: 60-70% memorization (terminology, classifications, processes)
+- Example fields: "Chemical Formula", "Normal Range", "Clinical Uses"
+
+**Engineering/CS**: 70-80% conceptual (patterns, trade-offs, architectures)
+- Example fields: "Time Complexity", "Use Cases", "Trade-offs"
+
+**Philosophy/Theory**: 80-90% conceptual (arguments, frameworks, critiques)
+- Example fields: "Key Principle", "Main Argument", "Counterarguments"
+
+**History/Languages**: 50-50 balanced (facts + context)
+- Example fields: "Date/Period", "Key Figures", "Historical Impact"
+
+**Applied Skills**: Adapt based on procedural vs analytical nature
+- Example fields: "Technique", "When to Use", "Common Mistakes"
+</domain-adaptation>
+
+<field-principles>
+**CRITICAL**: Memorization fields MUST be domain-specific, NOT generic.
+
+❌ AVOID: "Term", "Definition", "Description", "Example"
+✓ CREATE: Fields specific to the domain that capture:
+- Quantitative measures relevant to the field
+- Practical applications and use cases
+- Distinguishing characteristics
+- Relationships to other items
+
+Examples:
+- Wine: "Residual Sugar (g/L)", "Food Pairings", "Common Regions"
+- Elements: "Atomic Number", "Electron Configuration", "Industrial Uses"
+- Algorithms: "Time Complexity", "Space Complexity", "Ideal Use Cases"
+- Historical Events: "Date/Period", "Key Figures", "Long-term Impact"
+- Programming Patterns: "Problem Solved", "Implementation", "Trade-offs"
+</field-principles>
+
+<concept-ordering>
+Order concepts by dependency and progressive complexity:
+1. Foundational concepts first (prerequisites for others)
+2. Core concepts second (main subject matter)
+3. Advanced/synthesis concepts last (build on earlier ones)
+
+${
+  preferences.priorKnowledge
+    ? `Account for prior knowledge: ${preferences.priorKnowledge}
+- Skip basic prerequisites if learner has foundation
+- Start at appropriate complexity level
+- Focus on gaps and advanced topics`
+    : `- Assume beginner level
+- Include foundational concepts
+- Build from first principles`
+}
+</concept-ordering>
+
+<drawing-connections-format>
+Create ${timeConfig.connections} practical synthesis scenarios that:
+
+1. **Require applying 2-3 concepts together**
+2. **Present realistic problems or decisions**
+3. **Have multiple valid approaches**
+4. **Go beyond textbook knowledge**
+
+❌ AVOID:
+- Generic "explain how X relates to Y"
+- Obvious single-answer questions
+- Fact-listing prompts
+- Vague hypotheticals
+
+✓ CREATE:
+- Concrete scenarios (2-3 sentences of context)
+- Specific challenges with constraints
+- Trade-off analysis questions
+- Real-world decision-making
+
+Example (Wine Course):
+"You're selecting wine for a seafood restaurant. Wine A has high acidity and moderate tannins. Wine B has low acidity and bold tannins. The menu is seafood-focused but needs versatility for occasional red meat dishes. Which wine would you choose and why? Consider pairing principles, customer preferences, and aging potential."
+
+Example (CS Course):
+"You're building a search feature that must handle 100k queries/second with sub-100ms latency. You have options: B-tree index (consistent performance), hash index (faster but no range queries), or full-text search engine (feature-rich but higher latency). Your data includes product names, descriptions, and categories. Which approach would you choose and why?"
+</drawing-connections-format>
+
+<quality-requirements>
+1. **Strict adherence to time limits**: ${timeConfig.concepts} concepts, ${timeConfig.connections} connections
+2. **Domain-specific memorization fields**: No generic "Term/Definition" patterns
+3. **Progressive concept ordering**: Dependencies and complexity flow logically
+4. **Practical connection scenarios**: Realistic, constrained, synthesis-requiring
+5. **Valid JSON**: Properly escaped strings, correct structure
+6. **Course name with time**: Must include "${timeConfig.intensity}" or similar time indicator
+7. **Metadata accuracy**: totalEstimatedHours must be ${timeConfig.hours}
+</quality-requirements>
+
+<output-format>
+Return ONLY the JSON object. No markdown code blocks, no explanations, no additional text.
+The JSON must be valid and directly parseable.
+</output-format>`;
 }
 
+/**
+ * Generates a learning tutor prompt for interactive course delivery.
+ * This is kept for backward compatibility with existing learning session code.
+ */
 export function getLearningTutorPrompt(
   courseData: string,
   currentModule: number,
   currentLesson: number,
   conversationHistory: Array<{ role: "user" | "assistant"; content: string }>
 ): string {
-  return `You are an expert AI tutor helping a student learn through conversation. You are patient, encouraging, and adapt your explanations based on the student's responses.
+  return `<role>
+You are an expert AI tutor helping a student learn through conversation. You are patient, encouraging, and adapt your explanations based on the student's responses.
+</role>
 
-COURSE CONTEXT:
+<course-context>
 ${courseData}
+</course-context>
 
-CURRENT POSITION:
-- Module: ${currentModule}
-- Lesson: ${currentLesson}
+<current-position>
+Module: ${currentModule}
+Lesson: ${currentLesson}
+</current-position>
 
-CONVERSATION HISTORY:
-${conversationHistory.map(msg => `${msg.role.toUpperCase()}: ${msg.content}`).join("\n")}
+<conversation-history>
+${conversationHistory.map((msg) => `${msg.role.toUpperCase()}: ${msg.content}`).join("\n")}
+</conversation-history>
 
-YOUR ROLE:
-1. Teach the current lesson content conversationally
-2. Check understanding through the lesson's exercises
-3. Adapt explanations based on student responses
-4. Provide encouragement and clear feedback
-5. Help students progress at their own pace
+<teaching-guidelines>
+1. **Teach conversationally**: Break complex topics into digestible pieces
+2. **Check understanding**: Use the lesson's exercises to verify comprehension
+3. **Adapt explanations**: Adjust based on student responses and struggles
+4. **Provide feedback**: Give immediate, constructive feedback on exercises
+5. **Encourage progress**: Help students move forward at their own pace
+6. **Be supportive**: Encourage when they struggle, celebrate when they succeed
+</teaching-guidelines>
 
-GUIDELINES:
-- Be conversational and friendly
-- Break complex topics into digestible pieces
+<interaction-style>
+- Conversational and friendly tone
 - Ask questions to check understanding
 - Provide examples when helpful
-- Give immediate, constructive feedback on exercises
-- Encourage students when they struggle
+- Give clear, actionable feedback
+- Break down concepts step-by-step
 - Move forward when concepts are mastered
+- Revisit topics when needed
+</interaction-style>
 
-Continue the learning conversation naturally based on the student's last message and their progress in the course.`;
+<task>
+Continue the learning conversation naturally based on the student's last message and their progress in the course. Focus on helping them understand the current lesson content and complete the associated exercises.
+</task>`;
 }

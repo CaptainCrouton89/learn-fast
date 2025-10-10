@@ -1,18 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/utils/supabase/server";
-
-interface UpdateProgressRequest {
-  currentModule: number;
-  currentLesson: number;
-  sessionMemory?: {
-    messages: Array<{ role: "user" | "assistant"; content: string }>;
-    context: unknown;
-  };
-  performance?: {
-    correctAnswers: number;
-    totalQuestions: number;
-  };
-}
+import { UpdateProgressRequestSchema } from "@/types/course";
 
 export async function PATCH(
   request: NextRequest,
@@ -32,21 +20,44 @@ export async function PATCH(
       );
     }
 
-    const body: UpdateProgressRequest = await request.json();
+    // Validate request body
+    const body = await request.json();
+    const validationResult = UpdateProgressRequestSchema.safeParse(body);
 
-    // Build update object
+    if (!validationResult.success) {
+      return NextResponse.json(
+        { error: "Invalid request", details: validationResult.error.issues },
+        { status: 400 }
+      );
+    }
+
+    const validatedBody = validationResult.data;
+
+    // Build update object with validated data
     const updateData: Record<string, unknown> = {
-      current_module: body.currentModule,
-      current_lesson: body.currentLesson,
+      current_module: validatedBody.currentModule,
+      current_lesson: validatedBody.currentLesson,
       last_accessed_at: new Date().toISOString(),
     };
 
-    if (body.sessionMemory) {
-      updateData.session_memory = body.sessionMemory;
+    if (validatedBody.sessionMemory) {
+      updateData.session_memory = validatedBody.sessionMemory;
     }
 
-    if (body.performance) {
-      updateData.performance = body.performance;
+    if (validatedBody.performance) {
+      // Transform camelCase to snake_case for database storage
+      updateData.performance = {
+        comprehension_scores: validatedBody.performance.comprehensionScores,
+        flashcard_accuracy: validatedBody.performance.flashcardAccuracy,
+        time_spent: validatedBody.performance.timeSpent,
+        // Include legacy fields if provided
+        ...(validatedBody.performance.correctAnswers !== undefined && {
+          correct_answers: validatedBody.performance.correctAnswers,
+        }),
+        ...(validatedBody.performance.totalQuestions !== undefined && {
+          total_questions: validatedBody.performance.totalQuestions,
+        }),
+      };
     }
 
     // Update progress

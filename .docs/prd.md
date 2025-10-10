@@ -1,8 +1,8 @@
 # LearnFast - Product Requirements Document
 
 ## Document Control
-- **Version**: 1.0
-- **Last Updated**: January 9, 2025
+- **Version**: 1.1
+- **Last Updated**: October 9, 2025
 - **Owner**: Development Team
 - **Status**: Draft
 - **Stakeholders**: Product Owner, Development Team, Target Users
@@ -12,23 +12,25 @@
 ## Executive Summary
 
 ### Problem Statement
-Traditional learning methods are inefficient and one-size-fits-all. Students and professionals waste time with generic courses that don't adapt to their existing knowledge, available time, or learning goals. Current platforms force users through predetermined paths regardless of their background, making it difficult to quickly master specific topics or fill knowledge gaps. Additionally, learners struggle to consolidate information from diverse sources like PDFs, articles, and videos into a cohesive learning experience.
+Traditional learning methods are inefficient and one-size-fits-all. Students and professionals waste time with generic courses that don't adapt to their existing knowledge, available time, or learning goals. Current platforms force users through predetermined paths regardless of their background, making it difficult to quickly master specific topics or fill knowledge gaps. Additionally, learners struggle to consolidate information from diverse sources like PDFs, articles, and videos into a cohesive learning experience. Most critically, traditional approaches fail to optimize for long-term retention through evidence-based spaced repetition techniques.
 
-The cost of inefficient learning is significant: delayed skill acquisition, incomplete understanding, and abandoned courses. People need a way to rapidly transform any content into personalized, interactive learning experiences that adapt to their schedule and depth requirements.
+The cost of inefficient learning is significant: delayed skill acquisition, incomplete understanding, abandoned courses, and rapid knowledge decay. People need a way to rapidly transform any content into personalized, interactive learning experiences that adapt to their schedule, depth requirements, and individual memory patterns for optimal retention.
 
 ### Solution Overview
-LearnFast is an AI-powered adaptive learning platform that transforms raw content into personalized, interactive courses. Users can upload documents, paste text, or provide URLs, and the system generates structured learning paths tailored to their time constraints and mastery goals. The platform uses OpenAI's advanced language models through the Vercel AI SDK to create dynamic courses that teach through conversation, assess understanding through interactive exercises, and maintain progress across sessions.
+LearnFast is an AI-powered adaptive learning platform that transforms raw content into personalized, interactive courses with sophisticated spaced repetition. Users can upload documents, paste text, or provide URLs, and the system generates concept-based learning paths tailored to their time constraints and mastery goals. The platform uses OpenAI's advanced language models through the Vercel AI SDK to create dynamic courses that teach through conversation, assess understanding through interactive exercises, and optimize retention through SM-2 algorithm-based flashcard scheduling.
 
-What makes this approach unique is the complete personalization: courses are generated on-demand based on user-provided content and preferences, ensuring relevance and efficiency. The AI tutor adapts its teaching style based on user responses, providing deeper explanations or moving forward as appropriate.
+What makes this approach unique is the combination of complete personalization with memory science: courses are generated on-demand based on user-provided content, then delivered through a sophisticated spaced repetition system that tracks individual item mastery, adapts review intervals based on performance, and ensures long-term retention. The AI tutor doesn't just teach—it remembers how you learn and optimizes the schedule for maximum retention efficiency.
 
 ### Success Metrics
 - **Primary KPI**: Course Completion Rate - Target: >70% - Indicates effective engagement and learning design
 - **Secondary KPIs**:
   - Average Learning Time Reduction: 40% compared to traditional methods - Validates efficiency gains
   - Knowledge Retention Rate: >85% on follow-up assessments - Ensures actual learning occurs
+  - Long-term Retention: >80% recall after 30 days - Validates spaced repetition effectiveness
+  - Average Flashcard Accuracy: >75% on mature items - Shows mastery progression
   - User Engagement Time: >30 minutes per session - Shows sustained interaction
   - Course Generation Success Rate: >95% - Technical reliability metric
-- **Success Criteria**: Users can master new topics 40% faster than traditional methods while maintaining >85% retention rates
+- **Success Criteria**: Users can master new topics 40% faster than traditional methods while maintaining >85% retention rates and >80% recall after 30 days through optimized spaced repetition
 
 ### Strategic Alignment
 - **Business Goal**: Democratize accelerated learning through AI personalization
@@ -460,24 +462,70 @@ LearnFast will revolutionize how people learn by making AI tutoring as personali
 - Can skip exercises but marked as incomplete
 - Progress includes both completion and performance metrics
 
-#### Feature 4: Course Management
+#### Feature 4: Spaced Repetition Learning System
+
+**Description**: Implements SM-2 algorithm for optimal memory retention through adaptive flashcard scheduling across multiple learning phases
+
+**Requirements**:
+- **FR-4.1** [MUST]: System MUST track individual item mastery using ease factors
+  - **Rationale**: Personalized review intervals improve retention based on individual performance
+  - **Success Criteria**: Each flashcard item maintains separate ease factor (1.3-2.5) and interval tracking
+
+- **FR-4.2** [MUST]: System MUST adapt review intervals based on comprehension scores
+  - **Rationale**: SM-2 algorithm optimizes learning efficiency through scientifically-proven spacing
+  - **Success Criteria**: Successful recalls increase interval exponentially, failures reset to position 1
+
+- **FR-4.3** [MUST]: System MUST support multiple learning phases with phase-specific strategies
+  - **Rationale**: Different phases (initialization, high-level, concept-learning, memorization, drawing-connections) require different teaching approaches
+  - **Success Criteria**: Smooth transitions between phases based on performance thresholds
+
+- **FR-4.4** [SHOULD]: System SHOULD ask special questions for deeper understanding
+  - **Rationale**: Elaboration questions (why/how), connection questions (relate concepts), and application questions (real scenarios) improve retention beyond rote memorization
+  - **Success Criteria**: Strategic special questions appear for max 20% of total interactions, triggered by high-mastery items or synthesis opportunities
+
+- **FR-4.5** [MUST]: System MUST evaluate comprehension on 0-1 scale
+  - **Rationale**: Granular scoring allows precise interval adjustments
+  - **Success Criteria**: AI evaluates responses considering correctness, completeness, and understanding depth
+
+- **FR-4.6** [SHOULD]: System SHOULD prioritize due items in learning queue
+  - **Rationale**: Reviewing at optimal intervals maximizes retention efficiency
+  - **Success Criteria**: Items presented in order of: overdue > due today > upcoming, with random sampling from same-interval groups
+
+**Business Rules**:
+- Ease factor range: 1.3 (difficult) to 2.5 (easy)
+- Comprehension score determines interval adjustment:
+  - Score ≥ 0.8: Increase interval by ease factor
+  - Score 0.4-0.8: Repeat at current interval
+  - Score < 0.4: Reset to position 1
+- Minimum interval: 1 position, maximum unlimited
+- Special questions: max 20% of total interactions, never consecutive
+- Phase transitions occur when phase mastery ≥ 0.8
+- Items tracked separately: high-level topics, memorization items, connection scenarios
+
+**Edge Cases**:
+- **Case**: All items overdue → **Handling**: Prioritize by longest overdue first
+- **Case**: No items due → **Handling**: Present new items or advance learning phase
+- **Case**: Perfect scores consistently → **Handling**: Trigger special questions for deeper understanding
+- **Case**: Repeatedly failing item → **Handling**: Ease factor bottoms at 1.3, suggest concept review
+
+#### Feature 5: Course Management
 
 **Description**: Organization and tracking of multiple courses
 
 **Requirements**:
-- **FR-4.1** [MUST]: The system MUST support directory-based organization
+- **FR-5.1** [MUST]: The system MUST support directory-based organization
   - **Rationale**: Users need to organize many courses
   - **Success Criteria**: Unlimited nested directories supported
 
-- **FR-4.2** [MUST]: The system MUST track progress per course
+- **FR-5.2** [MUST]: The system MUST track progress per course
   - **Rationale**: Users need to know their learning status
   - **Success Criteria**: Progress accurate to latest interaction
 
-- **FR-4.3** [MUST]: The system MUST support course deletion
+- **FR-5.3** [MUST]: The system MUST support course deletion
   - **Rationale**: Users need to manage storage and relevance
   - **Success Criteria**: Soft delete with recovery option for 30 days
 
-- **FR-4.4** [SHOULD]: The system SHOULD support course search and filtering
+- **FR-5.4** [SHOULD]: The system SHOULD support course search and filtering
   - **Rationale**: Finding courses becomes difficult with many items
   - **Success Criteria**: Search by name, filter by status/date
 
@@ -529,54 +577,63 @@ interface CourseProgress {
   id: string;                    // UUID, primary key
   userId: string;                // Foreign key to User
   courseId: string;              // Foreign key to Course
-  currentModule: number;         // Current module index
-  currentLesson: number;         // Current lesson index
-  completedModules: number[];    // Completed module indices
-  completedLessons: string[];    // Completed lesson IDs
+  currentPhase: 'initialization' | 'high-level' | 'concept-learning' | 'memorization' | 'drawing-connections';
+  currentConcept?: string;       // Current concept being learned
+  conceptsProgress: Record<string, ConceptProgressTracking>;  // Per-concept spaced repetition tracking
   sessionMemory: {               // AI conversation context
     messages: Message[];
-    context: any;
+    conversationHistory: ConversationEntry[];
   };
   performance: {
-    correctAnswers: number;
-    totalQuestions: number;
+    comprehensionScores: number[];  // History of 0-1 scores
     timeSpent: number;           // Minutes
+    flashcardAccuracy: number;   // Overall accuracy percentage
   };
   lastAccessedAt: Date;
   startedAt: Date;
   completedAt?: Date;
+}
+
+// Supporting type for spaced repetition tracking
+interface ConceptProgressTracking {
+  highLevelItems: FlashcardItem[];
+  memorizationItems: FlashcardItem[];
+  connectionsScenarios: FlashcardItem[];
+  phaseMastery: number;          // 0-1 score for phase completion
+  lastReviewedAt: Date;
+}
+
+interface FlashcardItem {
+  id: string;
+  content: string;
+  easeFactor: number;            // 1.3 to 2.5
+  interval: number;              // Positions until next review
+  position: number;              // Current position in queue
+  lastReviewed: Date;
+  comprehensionHistory: number[]; // Recent scores
 }
 ```
 
 **Entity 4: CourseJSON Structure**
 ```typescript
 interface CourseJSON {
-  title: string;
+  name: string;
   description: string;
-  modules: Array<{
-    id: string;
-    title: string;
-    description: string;
-    lessons: Array<{
-      id: string;
-      title: string;
-      content: string;
-      concepts: string[];
-      exercises: Array<{
-        id: string;
-        type: 'question' | 'exercise' | 'reflection';
-        prompt: string;
-        possibleAnswers?: string[];
-        evaluationCriteria: string;
-      }>;
-      estimatedMinutes: number;
-    }>;
-    prerequisites?: string[];     // Other module IDs
+  concepts: Array<{
+    name: string;
+    'high-level': string[];      // High-level topics/principles to understand
+    memorize: {
+      fields: string[];          // Domain-specific field names (e.g., "term", "definition")
+      items: string[];           // Items to memorize (e.g., "JavaScript:A programming language")
+    };
   }>;
+  'drawing-connections': string[];  // Scenarios requiring synthesis across concepts
   metadata: {
     version: string;
     generatedBy: string;
     totalEstimatedHours: number;
+    conceptCount: number;
+    totalFlashcardItems: number;
   };
 }
 ```
@@ -588,6 +645,10 @@ interface CourseJSON {
 - **File uploads**: PDF only, max 50MB per file
 - **Text input**: Max 100,000 characters
 - **URLs**: Valid HTTP/HTTPS format, accessible
+- **Ease Factor**: Must be between 1.3 and 2.5
+- **Comprehension Score**: Must be between 0 and 1
+- **Interval**: Must be positive integer ≥ 1
+- **Learning Phase**: Must be one of: initialization, high-level, concept-learning, memorization, drawing-connections
 
 #### Data Retention & Privacy
 - **Retention Period**: User data retained while account active + 90 days
@@ -766,6 +827,7 @@ PATCH /api/courses/:courseId/progress
 - **API Style**: REST - Simple and sufficient for needs
 - **Validation**: Zod - TypeScript-first schema validation
 - **AI Integration**: Vercel AI SDK - Specified requirement
+- **Spaced Repetition**: SM-2 Algorithm - Evidence-based memory optimization
 
 **Database**:
 - **Primary Database**: PostgreSQL (via Supabase) - Relational data model fits well
@@ -874,24 +936,35 @@ learn-fast/
 ## Appendices
 
 ### Appendix A: Glossary
-- **Course**: AI-generated structured learning path from user content
-- **Module**: Major section of a course containing related lessons
-- **Lesson**: Individual learning unit with content and exercises
+- **Course**: AI-generated concept-based learning path from user content
+- **Concept**: Core learning unit with high-level topics, memorization items, and connections
+- **Learning Phase**: Stage of learning (initialization, high-level, concept-learning, memorization, drawing-connections)
 - **Session Memory**: Preserved AI conversation context for a course
+- **Flashcard Item**: Individual piece of knowledge tracked with spaced repetition
+- **Ease Factor**: SM-2 algorithm metric (1.3-2.5) indicating item difficulty/mastery
+- **Interval**: Number of positions until next review of a flashcard item
+- **Comprehension Score**: AI-evaluated understanding score (0-1 scale)
+- **Phase Mastery**: Overall mastery level (0-1) for current learning phase
+- **Special Question**: Deeper elaboration/connection/application question for enhanced retention
+- **SM-2 Algorithm**: Spaced repetition algorithm for optimizing review intervals
 - **generateObject**: Vercel AI SDK function for structured JSON generation
-- **Course.json**: Structured JSON representation of entire course
+- **Course.json**: Structured JSON representation of entire course with concept-based architecture
 
 ### Appendix B: References
 - Vercel AI SDK Documentation: https://sdk.vercel.ai/docs
 - Supabase Documentation: https://supabase.com/docs
 - Next.js App Router: https://nextjs.org/docs/app
 - shadcn/ui Components: https://ui.shadcn.com
+- SM-2 Algorithm: https://super-memory.com/english/ol/sm2.htm (Original SuperMemo algorithm)
+- Spaced Repetition Research: https://gwern.net/spaced-repetition
 
 ### Appendix C: Technical Specs
 - OpenAI API Integration via Vercel AI SDK
 - PostgreSQL schema managed by Supabase
 - JWT-based authentication with refresh tokens
 - Real-time updates via Supabase Realtime
+- SM-2 Spaced Repetition Algorithm implementation for flashcard scheduling
+- Concept-based course architecture with multi-phase learning
 
 ---
 
@@ -900,6 +973,7 @@ learn-fast/
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
 | 1.0 | 2025-01-09 | Development Team | Initial PRD document |
+| 1.1 | 2025-10-09 | Development Team | Updated to reflect concept-based architecture with SM-2 spaced repetition system |
 
 ---
 

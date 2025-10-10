@@ -12,21 +12,22 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { BookOpen, Clock, MoreVertical, Play, Trash2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { CourseMetadata } from "@/types/course";
 
 interface CourseCardProps {
   id: string;
   name: string;
   description: string;
-  metadata: {
-    depth: string;
-    estimated_hours: number;
-  };
+  metadata: CourseMetadata;
   progress?: {
     current_module: number;
     current_lesson: number;
     performance: {
-      correct_answers: number;
-      total_questions: number;
+      comprehension_scores: number[];
+      flashcard_accuracy: number;
+      time_spent: number;
+      correct_answers?: number;
+      total_questions?: number;
     };
     last_accessed_at: string;
     completed_at?: string;
@@ -49,12 +50,26 @@ export function CourseCard({
   const isCompleted = !!progress?.completed_at;
   const hasStarted = progress && (progress.current_module > 0 || progress.current_lesson > 0);
 
+  // Calculate progress percentage using new or legacy fields
   const progressPercent = progress?.performance
-    ? Math.round(
-        (progress.performance.correct_answers /
-          Math.max(progress.performance.total_questions, 1)) *
-          100
-      )
+    ? (() => {
+        const perf = progress.performance;
+
+        // Prefer new flashcard_accuracy field (0-100)
+        if (perf.flashcard_accuracy !== undefined) {
+          return Math.round(perf.flashcard_accuracy);
+        }
+
+        // Fall back to legacy fields if available
+        if (perf.correct_answers !== undefined && perf.total_questions !== undefined) {
+          return Math.round(
+            (perf.correct_answers / Math.max(perf.total_questions, 1)) * 100
+          );
+        }
+
+        // If neither available, return 0
+        return 0;
+      })()
     : 0;
 
   return (

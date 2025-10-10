@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/utils/supabase/server";
 import { streamTutorResponse } from "@/lib/ai/learning-tutor";
 import { convertToModelMessages } from "ai";
+import { CourseJSONSchema, LearnRequestSchema, SessionMemorySchema } from "@/types/course";
 
 export async function POST(
   request: NextRequest,
@@ -51,19 +52,46 @@ export async function POST(
       );
     }
 
-    // Parse request body - useChat sends messages array
-    const { messages, context } = await request.json();
+    // Validate request body
+    const body = await request.json();
+    const validationResult = LearnRequestSchema.safeParse(body);
+
+    if (!validationResult.success) {
+      return NextResponse.json(
+        { error: "Invalid request", details: validationResult.error.issues },
+        { status: 400 }
+      );
+    }
+
+    const { messages, context } = validationResult.data;
+
+    // Validate course_data from database
+    const courseDataResult = CourseJSONSchema.safeParse(course.course_data);
+    if (!courseDataResult.success) {
+      console.error("Invalid course data:", courseDataResult.error);
+      throw new Error("Course data is corrupted. Please regenerate the course.");
+    }
+
+    // Validate session_memory from database
+    const sessionMemoryResult = SessionMemorySchema.safeParse(progress.session_memory);
+    if (!sessionMemoryResult.success) {
+      console.error("Invalid session memory:", sessionMemoryResult.error);
+      throw new Error("Session memory is corrupted. Please restart your learning session.");
+    }
 
     // Convert UI messages to model format
-    const modelMessages = convertToModelMessages(messages || []);
+    // Type assertion is safe here because:
+    // 1. LearnRequestSchema validates messages as an array
+    // 2. convertToModelMessages handles any invalid message structure gracefully
+    const modelMessages = convertToModelMessages(messages as Parameters<typeof convertToModelMessages>[0] || []);
 
-    // Stream AI response
+    // Stream AI response with validated data
     const result = await streamTutorResponse(
       {
-        courseData: course.course_data,
+        courseData: courseDataResult.data,
         currentModule: context.moduleIndex,
         currentLesson: context.lessonIndex,
-        conversationHistory: progress.session_memory?.messages || [],
+        conversationHistory: sessionMemoryResult.data?.messages || [],
       },
       modelMessages
     );

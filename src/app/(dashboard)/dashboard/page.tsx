@@ -8,22 +8,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Plus, Search, Sparkles } from "lucide-react";
 import { toast } from "sonner";
+import { CourseMetadata } from "@/types/course";
 
 interface Course {
   id: string;
   name: string;
   description: string;
-  metadata: {
-    depth: string;
-    estimated_hours: number;
-  };
+  metadata: CourseMetadata;
   created_at: string;
   course_progress?: Array<{
     current_module: number;
     current_lesson: number;
     performance: {
-      correct_answers: number;
-      total_questions: number;
+      comprehension_scores: number[];
+      flashcard_accuracy: number;
+      time_spent: number;
+      correct_answers?: number;
+      total_questions?: number;
     };
     last_accessed_at: string;
     completed_at?: string;

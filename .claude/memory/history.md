@@ -1,7 +1,155 @@
 ---
 created: 2025-10-09T22:16:40.064Z
-last_updated: 2025-10-09T23:59:36.232Z
+last_updated: 2025-10-10T00:51:40.733Z
 ---
+## 2025-10-10: refactored type system and validation architecture
+
+- removed unused types from src/types/course.ts
+  - deleted LearningSessionRequest, LearningSessionResponse, Exercise interfaces (27 lines)
+  - deleted unused LearningSession interface (16 lines)
+  - cleaned up 43 total lines of dead code
+- added comprehensive Zod validation schemas to src/types/course.ts
+  - created CourseMetadataSchema for source_type, sources, depth, estimated_hours validation
+  - created SessionMemorySchema for session memory validation
+  - created LearnRequestSchema for /learn route request validation
+  - created UpdateProgressRequestSchema for /progress route validation
+- replaced unsafe JSON casting with runtime validation in API routes
+  - src/app/api/courses/[courseId]/learn/route.ts: added request body, course_data, and session_memory validation
+  - src/app/api/courses/[courseId]/progress/route.ts: added request body validation
+  - replaced all 'as' type assertions with .safeParse() or .parse()
+  - implemented proper error handling with 400 responses for validation failures
+- updated CourseProgress.performance type for SM-2 spaced repetition algorithm
+  - added comprehension_scores: number[] field for tracking performance history
+  - added flashcard_accuracy: number field for overall accuracy percentage
+  - maintained backward compatibility with optional fields
+- fixed type mismatches in components
+  - src/components/dashboard/course-card.tsx: aligned CourseCardProps.metadata with CourseMetadata type
+  - updated components to handle new performance fields gracefully
+- enforced strict validation patterns per CLAUDE.md directives
+  - throw errors early for corrupted database data
+  - no fallbacks or unsafe type assertions
+  - clear, actionable error messages for validation failures
+
+## 2025-10-10: verified build and database types after refactoring
+
+- ran production build successfully with pnpm
+  - all routes compiled without errors
+  - no TypeScript type errors
+  - optimized bundle sizes
+- regenerated Supabase types from remote database
+  - confirmed course_progress table has spaced repetition fields
+  - verified courses table structure with course_data and metadata
+  - validated database functions for progress tracking
+
+## 2025-10-10: completed database schema setup and AI SDK integration
+
+- created comprehensive database schema with migrations
+  - added spaced repetition fields to course_progress table
+  - implemented document-based course data storage schema v2
+  - generated TypeScript types from Supabase schema
+- refactored AI services to use Vercel AI SDK
+  - consolidated AI logic from multiple services into single course-generator.ts
+  - removed deprecated courseService.ts, evaluationService.ts, generationService.ts
+  - updated prompts in course-generator.ts to use AI SDK patterns
+  - updated API routes to use new AI SDK integration
+- updated component types and interfaces
+  - enhanced types/course.ts with comprehensive course data structures
+  - updated chat-interface.tsx and course-outline.tsx components
+  - modified create-course-wizard.tsx to work with new types
+- verified build success with no TypeScript errors
+
+## 2025-10-10: refactored AI learning system architecture
+
+- consolidated AI services into unified course generator
+  - removed separate courseService.ts, evaluationService.ts, generationService.ts files
+  - enhanced src/ai/prompts/course-generator.ts with comprehensive generation logic
+  - removed src/ai/index.ts and src/ai/schemas.ts
+- updated type system for course structure
+  - expanded src/types/course.ts with improved type definitions
+  - updated src/types/database.types.ts with new schema
+- simplified learning UI components
+  - streamlined src/components/learning/chat-interface.tsx
+  - simplified src/components/learning/course-outline.tsx
+  - updated src/components/courses/create-course-wizard.tsx
+- updated API routes and documentation
+  - modified src/app/api/courses/generate/route.ts
+  - updated src/app/api/courses/[courseId]/learn/route.ts
+  - revised .docs/prd.md with updated requirements
+  - cleaned up CLAUDE.md project instructions
+
+## 2025-10-10: implemented spaced repetition system with sm-2 algorithm
+
+- updated type system for concept-based learning architecture
+  - added FlashcardAttempt, ItemProgress, ConceptAttempt, TopicProgress types to src/types/course.ts
+  - added SpecialQuestion and ConceptProgressTracking types for SM-2 algorithm tracking
+  - added LearningSession type with multi-phase learning support
+  - converted Map types to Record for Supabase JSON compatibility
+  - added Exercise type for learning prompts and concept verification
+- enhanced prd documentation with spaced repetition system
+  - added feature 4 section documenting SM-2 algorithm implementation in .docs/prd.md
+  - updated courseJson structure to concept-based architecture with high-level topics and memorization items
+  - updated courseProgress model to include conceptsProgress tracking and performance metrics
+  - added business rules for ease factors (1.3-2.5), comprehension scoring (0-1), and interval scheduling
+  - documented learning phases: initialization, high-level, concept-learning, memorization, drawing-connections
+  - added success metrics for long-term retention (>80% recall after 30 days) and flashcard accuracy (>75%)
+- created database migration for spaced repetition tables
+  - created supabase/migrations/20251010000537_add_spaced_repetition_to_course_progress.sql
+  - added current_phase enum column to course_progress table
+  - added current_concept, concepts_progress jsonb columns for SM-2 tracking
+  - updated performance jsonb to include comprehension_scores array and flashcard_accuracy
+- refactored ai service architecture
+  - consolidated ai services by removing src/ai/courseService.ts, evaluationService.ts, generationService.ts, index.ts, schemas.ts
+  - enhanced src/ai/prompts/course-generator.ts with comprehensive spaced repetition teaching strategy
+  - updated src/lib/ai/course-generator.ts to use new concept-based course structure
+
+## 2025-10-10: compressed CLAUDE.md for token efficiency
+
+- reduced CLAUDE.md from 36 to 29 lines while retaining all critical information
+- removed obvious context (like what CLAUDE.md is for, obvious Next.js patterns)
+- condensed verbose explanations into terse technical shorthand
+
+## 2025-10-10: refactored AI learning system architecture
+
+- consolidated AI services into single course-generator module
+  - removed src/ai/courseService.ts, evaluationService.ts, generationService.ts, index.ts
+  - updated src/lib/ai/course-generator.ts with unified implementation
+- simplified type definitions in src/types/course.ts
+  - removed src/ai/schemas.ts
+  - streamlined course and learning types
+- updated API routes and pages to use new architecture
+  - modified src/app/api/courses/generate/route.ts
+  - modified src/app/api/courses/[courseId]/learn/route.ts
+  - modified src/app/(dashboard)/learn/[courseId]/page.tsx
+- updated CLAUDE.md with database change policy
+  - clarified to use MCP SQL tool for schema changes
+  - specified NOT to create migration files in supabase/migrations/
+
+## 2025-10-10: refactored AI service layer and cleaned up deleted files
+
+- removed old AI service files that were previously deleted
+  - deleted src/ai/courseService.ts (117 lines)
+  - deleted src/ai/evaluationService.ts (493 lines)
+  - deleted src/ai/generationService.ts (295 lines)
+  - deleted src/ai/index.ts (315 lines)
+  - deleted src/ai/schemas.ts (70 lines)
+  - total cleanup: 1,290 lines of old/unused AI service code
+- updated AI prompts and type definitions
+  - modified src/ai/prompts/course-generator.ts with 13 line changes
+  - updated src/types/course.ts with 56 line changes to refine course type definitions
+- updated learning interface implementations
+  - modified src/app/(dashboard)/learn/[courseId]/page.tsx (4 line changes)
+  - updated src/app/api/courses/[courseId]/learn/route.ts (10 line changes) to align with new service layer
+- configuration and documentation updates
+  - updated .env.example to include OPENAI_API_KEY requirement
+  - modified CLAUDE.md to emphasize remote Supabase usage and document AI system
+  - updated README.md with comprehensive setup instructions and feature documentation
+  - refined package.json and pnpm-lock.yaml with AI SDK dependencies
+- created comprehensive AI system documentation
+  - documented AI course generation feature covering topic analysis, refinement, and two-phase generation
+  - documented interactive learning with four learning phases and adaptive interventions
+  - documented system architecture including service layer, data flows, and AI/LLM integration patterns
+  - all documentation created at .docs/features/ and .docs/architecture/
+
 ## 2025-10-09: planned course builder implementation with GPT-4.5 and structured output
 
 - reviewed existing AI prompt architecture in src/ai/prompts/
@@ -98,184 +246,3 @@ last_updated: 2025-10-09T23:59:36.232Z
   - happy path: signup → new course → content input → AI clarification → course.json generation → save to user courses
   - learning modes: text-based instruction and interactive exercises
   - deferred prompt engineering details to existing prompt files
-
-## 2025-10-09: migrated all authentication UI components to shadcn/ui with custom theme
-
-- refactored login page to use shadcn/ui components in src/app/login/page.tsx
-  - replaced native HTML form elements with Card, CardHeader, CardTitle, CardContent components
-  - migrated input fields to shadcn Input and Label components with proper associations
-  - converted buttons to shadcn Button component with size='lg' and variant='link' patterns
-  - replaced conditional div alerts with shadcn Alert and AlertDescription components
-  - applied custom shadow-custom-lg class from theme system for enhanced depth
-  - maintained all authentication logic (sign up/sign in toggle, Supabase integration, error handling)
-- updated home page with shadcn/ui components in src/app/page.tsx
-  - replaced conditional text rendering with Badge component for user email display
-  - migrated navigation links to Button component with asChild pattern for Next.js Link integration
-  - applied consistent size='lg' across all interactive Button elements
-  - maintained authentication state checking and conditional UI rendering
-- enhanced private page with nested card layout in src/app/private/page.tsx
-  - implemented Card-based layout with CardHeader, CardTitle, CardContent, CardFooter structure
-  - added Separator component for visual hierarchy between sections
-  - created nested Card for user information display with muted background variant
-  - integrated LogoutButton component in CardFooter for consistent action placement
-- improved LogoutButton component in src/components/LogoutButton.tsx
-  - added cursor-pointer class for proper interactive cursor feedback
-  - maintained destructive variant for logout action emphasis
-  - preserved loading state handling during sign out process
-
-## 2025-10-09: verified sensitive files protection and git history
-
-- confirmed no .env or .env.local files ever committed to git history
-- verified .gitignore already contains comprehensive sensitive file patterns
-  - .env* files (except .env.example)
-  - *.key, *.pem, *.p12, *.pfx certificates
-  - credentials.json, secrets.json, service-account*.json
-  - *.db, *.sqlite database files
-- working tree is clean, no push needed
-
-## 2025-10-09: investigated email confirmation issue with supabase auth
-
-- analyzed supabase remote logs showing user_repeated_signup events
-  - user attempting to sign up with already registered email (rhyneer.silas@gmail.com)
-  - signup requests completing successfully (200 status) but no emails sent
-  - identified cause: repeated signup attempts for existing unconfirmed user
-- reviewed supabase-nextjs-auth-llm-ref.md documentation
-  - confirmed PKCE flow requirements for email confirmation
-  - verified email template should use token_hash parameter
-  - noted email prefetch issues can consume confirmation tokens
-- identified root cause of missing emails
-  - supabase doesn't resend confirmation emails for already-registered users
-  - user needs to either confirm existing account or use password recovery
-  - suggested checking supabase dashboard for user confirmation status
-
-## 2025-10-09: implemented custom blue/coral theme system with shadcn/ui component migration
-
-- created comprehensive blue/coral color system in src/app/globals.css
-  - defined OKLCH color palette with ocean blue primary (240° hue) and vibrant coral accent (25° hue)
-  - implemented light/dark mode variants with consistent hue relationships
-  - added custom shadows with blue/coral tints for depth hierarchy
-  - increased border radius to 1rem for modern, differentiated aesthetic
-  - created utility classes: glassmorphism effects, gradient backgrounds, hover-lift animations
-- migrated authentication pages to shadcn/ui components in src/app/login/page.tsx
-  - replaced native form elements with Card, Input, Label, Button, Alert components
-  - applied custom shadow-custom-lg class for enhanced depth
-  - maintained authentication logic (sign up/sign in toggle, Supabase integration)
-  - improved accessibility with proper Label associations and Button variants
-- updated home page with shadcn/ui components in src/app/page.tsx
-  - replaced conditional rendering with Badge and Button components
-  - added asChild pattern for Next.js Link integration
-  - applied consistent sizing (size='lg') across interactive elements
-- enhanced private page with nested card layout in src/app/private/page.tsx
-  - implemented Card-based layout with Header/Content/Footer structure
-  - added Separator component for visual hierarchy
-  - created nested Card for user information display with muted background
-  - integrated LogoutButton component in footer
-- added cursor-pointer styling to Button component in src/components/LogoutButton.tsx
-  - ensured interactive elements have proper cursor feedback
-  - maintained destructive variant for logout action
-  - preserved loading state handling
-
-## 2025-10-09: debugged supabase email authentication confirmation flow
-
-- investigated email confirmation authentication issue
-  - identified incorrect URL parameter (token vs token_hash) in email confirmation flow
-  - confirmed email link used PKCE flow with production Supabase server
-  - determined need to update email templates to use correct redirect URL format
-- provided guidance on supabase email template configuration
-  - explained need to update confirmation email template to use token_hash parameter
-  - clarified difference between PKCE flow (token_hash) and implicit flow (token)
-  - directed user to update email template in Supabase dashboard
-- updated project dependencies and styling
-  - modified package.json with 55 additions/deletions
-  - enhanced src/app/globals.css with 184 additions (styling improvements)
-  - refactored src/app/page.tsx with 139 line changes (UI improvements)
-
-## 2025-10-09: installed shadcn/ui with comprehensive component library
-
-- configured shadcn/ui with new-york style, neutral theme, and lucide-react icons
-  - enabled RSC (React Server Components) support
-  - set up CSS variables for theming in src/components/ui/
-  - configured path alias @/* for component imports
-- installed 45 common shadcn/ui components
-  - form components: button, input, label, select, textarea, checkbox, radio-group, switch, slider, form (with react-hook-form + zod)
-  - layout components: card, separator, accordion, tabs, sheet, dialog, drawer, sidebar, aspect-ratio, resizable, scroll-area
-  - navigation: dropdown-menu, navigation-menu, menubar, breadcrumb, pagination, command, context-menu
-  - feedback: alert, alert-dialog, sonner (toast), progress, skeleton, hover-card, tooltip, popover
-  - data display: table, calendar, chart, carousel, badge, avatar, collapsible, toggle
-- updated CLAUDE.md with shadcn/ui documentation
-  - documented component installation command: npx shadcn@latest add [component-name]
-  - added configuration details and styling approach
-  - listed all installed components by category
-
-## 2025-10-09: attempted to list Supabase database tables
-
-- encountered connection error when querying Supabase database
-  - network connectivity issue prevented accessing database tables
-
-## 2025-10-09: investigated SQL MCP server configuration
-
-- examined .mcp.json configuration for Supabase database connection
-- attempted to query database using mcp__sql tools (query, execute-sql, list-tables)
-- identified MCP server connection issue - tools not available in current session
-- provided troubleshooting guidance for MCP server initialization
-
-## 2025-10-09: attempted SQL query setup and configuration
-
-- user requested to make a simple SQL query
-  - identified SQL MCP server authentication error
-  - determined Supabase connection needs to be configured
-  - suggested using `supabase link` to connect to project
-- no code changes made - setup required before SQL queries can be executed
-
-## 2025-10-09: configured supabase environment and MCP database connection
-
-- created .env.local with Supabase credentials for Learn-fast project
-  - NEXT_PUBLIC_SUPABASE_URL: https://rxullwfpnywbznkhuqva.supabase.co
-  - NEXT_PUBLIC_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY from project settings
-- updated .mcp.json SQL MCP server configuration
-  - changed project reference from bnbhnxmltsegxmtzrxzx to rxullwfpnywbznkhuqva
-  - updated region from us-west-1 to us-east-1
-  - connection string: postgresql://postgres.rxullwfpnywbznkhuqva:[password]@aws-0-us-east-1.pooler.supabase.com:6543/postgres
-
-## 2025-10-09: implemented Supabase authentication with protected routes
-
-- installed Supabase packages
-  - @supabase/supabase-js for core client functionality
-  - @supabase/ssr for server-side rendering support
-- created environment configuration files
-  - .env.local for local credentials
-  - .env.example as template
-- implemented Supabase client utilities
-  - src/utils/supabase/client.ts for client-side operations
-  - src/utils/supabase/server.ts for server-side operations
-  - src/utils/supabase/middleware.ts for auth middleware
-- created authentication pages
-  - src/app/login/page.tsx for login UI
-  - src/app/auth/callback/route.ts for OAuth callback handling
-- implemented protected route
-  - src/app/private/page.tsx with server-side auth check
-  - middleware.ts to protect /private route and handle redirects
-- added TypeScript types
-  - src/types/supabase.ts for database schema types
-
-## 2025-10-09: configured local MCP servers and db-modifier agent
-
-- added .mcp.json with sql and context7 MCPs for local project
-  - sql MCP configured for Supabase PostgreSQL database access
-  - context7 MCP added for library documentation search
-- copied db-modifier agent to .claude/agents/db-modifier.json
-  - agent specializes in database schema changes, migrations, and RLS policies
-  - has access to sql MCP tools and file operations
-
-## 2025-10-09: configured Supabase CLI integration and type generation
-
-- linked repository to LearnFast Supabase database (project ref: rxullwfpnywbznkhuqva)
-  - used supabase CLI to authenticate and link project
-  - created supabase/.temp directory for configuration
-- configured package.json with type generation script
-  - added supabase:types script using pnpm
-  - script generates TypeScript types from remote database to src/types/database.types.ts
-- created src/types/ directory structure
-- successfully generated initial database types from remote LearnFast database
-  - verified type generation working correctly
-  - types available at src/types/database.types.ts
