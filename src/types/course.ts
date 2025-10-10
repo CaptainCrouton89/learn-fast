@@ -75,6 +75,8 @@ export type CourseMetadata = z.infer<typeof CourseMetadataSchema>;
 export const TutorMessageSchema = z.object({
   role: z.enum(["user", "assistant"]),
   content: z.string(),
+  targetTopic: z.string().optional(),
+  messageType: z.enum(["question", "answer", "feedback"]).optional(),
 });
 
 export type TutorMessage = z.infer<typeof TutorMessageSchema>;
@@ -139,6 +141,8 @@ export interface CourseProgress extends Omit<DbCourseProgress, "session_memory" 
     messages: Array<{
       role: "user" | "assistant";
       content: string;
+      targetTopic?: string;
+      messageType?: "question" | "answer" | "feedback";
     }>;
     context: unknown;
   } | null;

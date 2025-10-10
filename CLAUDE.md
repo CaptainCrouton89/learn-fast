@@ -15,6 +15,7 @@ Next.js 15.5.4 + React 19 + TypeScript + Tailwind v4 + Turbopack. Supabase (remo
 
 **Supabase:**
 - Remote instance ONLY (never `supabase start/stop`)
+- DB operations: Use SQL MCP tools (`mcp__sql__*`), never postgres CLI or Supabase CLI
 - Three distinct client patterns (never mix):
   - `@/utils/supabase/server.ts` - Server Components (uses `cookies()`)
   - `@/utils/supabase/client.ts` - Client Components only

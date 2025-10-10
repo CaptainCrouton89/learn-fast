@@ -1,248 +1,248 @@
 ---
 created: 2025-10-09T22:16:40.064Z
-last_updated: 2025-10-10T06:30:18.595Z
+last_updated: 2025-10-10T09:54:16.992Z
 ---
-## 2025-10-10: Investigated high-level phase comprehension scoring system
+## 2025-10-10: implemented topic-aware question context with random selection
 
-- Analyzed whether high-level phase uses topic comprehension scores for question selection
-  - Found high-level phase currently selects questions from ALL topics regardless of comprehension (question-selector.ts:64-98)
-  - Confirmed concept-learning phase DOES filter by comprehension < 1.0 (question-selector.ts:119-123)
-  - Discovered existing plan document detailing exact implementation approach (.docs/plans/high-level-comprehension-based-questions.md)
-  - Verified topic progress tracking infrastructure exists but is not used during high-level phase
-- Mapped complete data flow from questions to comprehension storage
-  - Question generation: generateHighLevelQuestion() ignores progress parameter (question-selector.ts:64-98)
-  - Answer evaluation: parallel-evaluator.ts extracts comprehension score (0-1) and optional targetTopic
-  - Progress storage: autoSaveProgress() ONLY updates topicProgress for 'concept' questions, NOT 'high-level' (progress-tracker.ts:83-94)
-  - Topic comprehension: updateTopicProgress() uses EMA algorithm (30% new, 70% old) but never called for high-level phase
-  - Phase transition: checkPhaseTransition() calculates average comprehension from topicProgress (phase-manager.ts:42-53)
-- Identified critical gap: high-level phase doesn't update or use topic comprehension
-  - High-level questions generated from all topics without filtering (no comprehension awareness)
-  - Topic comprehension NOT saved during high-level phase due to questionType check (progress-tracker.ts:83)
-  - Results in repetitive questions on mastered topics and insufficient focus on weak areas
-  - Concept-learning phase already solves this with unmasteredTopics filtering pattern
+- enhanced SessionMemorySchema to track topic context and message types
+  - added targetTopic field to TutorMessage schema (src/types/course.ts:78)
+  - added messageType enum: question, answer, feedback (src/types/course.ts:79)
+  - enables filtering conversation history by topic
+- updated progress tracking to store metadata with messages
+  - modified autoSaveProgress to include targetTopic and messageType (src/lib/learning/progress-tracker.ts:134-136)
+  - marks questions, answers, and feedback appropriately
+  - maintains backward compatibility with existing session_memory data
+- enhanced question generation with topic-specific history
+  - implemented random selection from worst 3 topics (src/lib/learning/question-selector.ts:134-140, 231-237)
+  - filters session history by targetTopic and excludes feedback (src/lib/learning/question-selector.ts:144-146, 241-243)
+  - passes last 10 topic-specific messages as context to AI
+  - updated both generateHighLevelQuestion and generateConceptQuestion functions
+- updated answer endpoint to include topic metadata
+  - added targetTopic to question and answer messages (src/app/api/courses/[courseId]/learn/answer/route.ts:249-250)
+  - marks feedback messages with messageType only (src/app/api/courses/[courseId]/learn/answer/route.ts:251)
+  - ensures proper metadata flow through system
+- verified implementation with production build
+  - TypeScript compilation successful
+  - all API routes properly typed
+  - backward compatible with existing progress data
 
-## 2025-10-10: refactored learning API from monolithic to split endpoint architecture
+## 2025-10-10: verified topic-aware question context implementation
 
-- split learning API into separate endpoints
-  - created src/app/api/courses/[courseId]/learn/question/route.ts for GET next question
-  - created src/app/api/courses/[courseId]/learn/answer/route.ts for POST answer with streaming
-  - deleted monolithic src/app/api/courses/[courseId]/learn/route.ts (264 lines)
-  - implemented 6-phase streaming flow: parallel AI calls → feedback stream → score → DB ops → follow-up question → metadata
-- enhanced AI prompting system with best practices
-  - updated src/ai/prompts/CLAUDE.md with comprehensive prompting guidelines
-  - refactored src/ai/prompts/conceptLearning.ts with role-based prompting and XML structure
-  - refactored src/ai/prompts/highLevel.ts with explicit instructions and context
-  - refactored src/ai/prompts/memorization/flashcard.ts with positive framing
-  - created src/ai/prompts/combined-feedback-question.ts and followUpQuestion.ts for new split architecture
-- improved learning evaluation and progress tracking
-  - enhanced src/lib/learning/comprehension-evaluator.ts with parallel AI evaluation
-  - created src/lib/learning/parallel-evaluator.ts for concurrent feedback/scoring
-  - created src/lib/learning/streaming-evaluator.ts for SSE response handling
-  - updated src/lib/learning/progress-tracker.ts for split endpoint compatibility
-- updated frontend learning interface
-  - refactored src/components/learning/learning-canvas.tsx to consume split endpoints
-  - enhanced src/components/learning/message-stream.tsx with improved SSE handling
-  - added support for streaming feedback, scores, and follow-up questions
-- updated project documentation
-  - expanded CLAUDE.md with split API architecture details and SSE format specs
-  - added API testing guide in .docs/api-testing-guide.md
-  - documented 6-phase answer endpoint flow and server-side conversation history pattern
-- removed deprecated files
-  - deleted src/lib/ai/course-generator.ts (46 lines)
-  - deleted src/lib/ai/learning-tutor.ts (37 lines)
+- confirmed all plan requirements already implemented across 5 files
+  - src/types/course.ts:78-80 - targetTopic and messageType fields in TutorMessage
+  - src/lib/learning/progress-tracker.ts:134-136 - stores targetTopic/messageType with messages
+  - src/app/api/courses/[courseId]/learn/answer/route.ts:249-251 - passes targetTopic when saving
+  - src/app/api/courses/[courseId]/learn/question/route.ts:81-92 - extracts recentContext and passes to selector
+  - src/lib/learning/question-selector.ts:140,237 - random selection from worst 3 topics
+  - src/lib/learning/question-selector.ts:144-146,241-243 - topic-specific history filtering
+- verified key features working as designed
+  - random selection from worst 3 topics instead of AI selection
+  - topic-specific conversation history extraction (excludes feedback)
+  - up to 10 messages (5 Q&A pairs) per topic in context
+  - last 6 messages (3 pairs) as recent context
+  - targetTopic metadata tracked for questions/answers, not feedback
 
-## 2025-10-10: identified learning assistant rendering and prompt labeling issues
+## 2025-10-10: implemented topic-aware question context with random selection
 
-- User reported two issues with assistant responses in course chat:
-  - Markdown not rendering properly in real-world connection explanations
-  - Unwanted 'Real-world connection:' label appearing in responses (prompting issue)
-- Affected files include:
-  - src/ai/prompts/conceptLearning.ts (prompt structure)
-  - src/components/learning/message-stream.tsx (markdown rendering)
-  - src/components/learning/learning-canvas.tsx (UI updates)
+- Enhanced SessionMemorySchema to track targetTopic and messageType (question/answer/feedback) in src/types/course.ts:75-80
+  - Added optional targetTopic field to link messages to specific learning topics
+  - Added optional messageType enum to distinguish question/answer/feedback messages
+- Updated progress-tracker.ts to store topic metadata with conversation messages in src/lib/learning/progress-tracker.ts:133-136
+  - Now stores targetTopic and messageType='question' with assistant questions
+  - Stores targetTopic and messageType='answer' with user answers
+- Modified answer route to include topic metadata in session_memory updates in src/app/api/courses/[courseId]/learn/answer/route.ts:247-252
+  - Appends targetTopic to question and answer messages
+  - Marks feedback messages with messageType='feedback' (no targetTopic)
+- Implemented random topic selection from worst 3 topics in question-selector.ts
+  - generateHighLevelQuestion: Random selection at line 140 instead of AI choice
+  - generateConceptQuestion: Random selection at line 237 instead of AI choice
+  - Ensures variety and prevents AI bias toward specific topics
+- Added topic-specific conversation history filtering to question generation
+  - Extracts last 6 messages as recent context in question/route.ts:81-82
+  - Filters session_memory by targetTopic and excludes feedback at question-selector.ts:143-146, 240-243
+  - Takes up to 10 topic-specific messages (5 Q&A pairs) for context
+  - Passes history to AI to avoid repetitive questions
+- Updated question generation functions to accept and use conversation history
+  - selectNextQuestion: Added recentContext parameter at line 23
+  - generateHighLevelQuestion: Builds messages array with context and topic history at lines 157-167
+  - generateConceptQuestion: Builds messages array with context and topic history at lines 254-264
+  - AI receives contextual user prompt based on history availability
+- Verified build passes and prompts are compatible with conversation history format
 
-## 2025-10-10: implemented comprehension score gradient visualization
+## 2025-10-10: refactored learning system architecture for streaming UX
 
-- added gradient color system for comprehension scores in assistant responses
-  - configured blue (low) to green (high) gradient with 10% intervals
-  - updated message-stream.tsx with gradient styling logic
-  - modified learning-canvas.tsx to display comprehension feedback
-- enhanced AI prompt system for learning interactions
-  - refactored conceptLearning.ts with improved prompting logic
-  - updated highLevel.ts and flashcard.ts prompt structures
-  - added new prompt files: combined-feedback-question.ts and followUpQuestion.ts
-- restructured learning API endpoints
-  - removed monolithic src/app/api/courses/[courseId]/learn/route.ts
-  - created separate answer/ and question/ endpoint directories
-  - implemented parallel-evaluator.ts and streaming-evaluator.ts for better evaluation flow
-- improved comprehension evaluation system
-  - enhanced src/lib/learning/comprehension-evaluator.ts with 133+ line changes
-  - updated progress-tracker.ts and related tests
-  - refined evaluation scoring logic
-- dependency updates
-  - added 2 new packages to package.json
-  - updated pnpm-lock.yaml with 724 new lines
+- deleted comprehension-evaluator.ts and streaming-evaluator.ts modules
+  - removed ~900 lines of unused evaluation logic
+  - consolidated functionality into parallel-evaluator.ts
+- enhanced question-selector.ts with context generation
+  - added generateQuestionContext() for contextual follow-ups
+  - integrated recent conversation history into question selection
+  - expanded from ~100 to ~270 lines
+- refactored API endpoints to split question/answer pattern
+  - modified answer/route.ts with 6-phase streaming flow
+  - updated question/route.ts for GET-based question retrieval
+  - implemented SSE format with text-delta, score, and question-delta events
+- rebuilt learning-canvas.tsx and message-stream.tsx components
+  - added streaming feedback with typewriter effect
+  - implemented context menu for question navigation
+  - enhanced UI with score badges and phase indicators
+- updated AI prompts for streaming architecture
+  - modified conceptLearning.ts, followUpQuestion.ts, highLevel.ts
+  - refactored flashcard.ts prompt structure
+  - aligned prompts with split endpoint pattern
+- added context-question endpoint (untracked files)
+  - created context-menu.tsx component
+  - added test-concept-progress.sh and test-context-question.sh scripts
 
-## 2025-10-10: refactored /learn endpoint architecture and planned parallel AI processing
+## 2025-10-10: fixed context-question endpoint to use actual user questions
 
-- planned refactor of /learn endpoint from action-based payload to separate endpoints
-  - separate endpoints for different learning actions instead of single endpoint with action discriminator
-  - implement parallel AI processing: streamText for response + generateObject for comprehension scoring
-  - add follow-up question generation using new streamText call with specialized system prompt
-  - conversation history to be fetched server-side from database
-- reviewed existing code changes in working tree
-  - deleted src/app/api/courses/[courseId]/learn/route.ts (264 lines removed)
-  - updated src/components/learning/learning-canvas.tsx with significant enhancements
-  - modified comprehension evaluator in src/lib/learning/comprehension-evaluator.ts
-  - updated AI prompts across multiple files (conceptLearning.ts, highLevel.ts, flashcard.ts)
-  - deleted legacy AI utilities (course-generator.ts, learning-tutor.ts)
+- identified bug where user's actual question was ignored in context-question endpoint
+  - endpoint was hardcoding generic 'Please clarify this for me.' message instead of using currentQuestion from request
+  - user's specific question like 'What's the anatomy of an axon?' was being sent in payload but not used
+- fixed message construction in src/app/api/courses/[courseId]/learn/context-question/route.ts:241
+  - replaced hardcoded placeholder with requestData.currentQuestion
+  - now properly passes user's actual question to AI model
+- updated system prompt to remove incorrect assumptions
+  - removed <situation> section that assumed user doesn't understand highlighted text
+  - restored original balanced tone that doesn't presume confusion
+  - kept helpful teaching practices: analogies, examples, mental models
+- clarified that contextThread contains only context-menu conversation history, not full learning session
 
-## 2025-10-10: refactored learning prompt system and API route architecture
+## 2025-10-10: improved question selection to prioritize lowest-scoring topics
 
-- restructured AI prompts in src/ai/prompts/
-  - updated CLAUDE.md with refined prompt engineering guidelines
-  - refactored conceptLearning.ts and highLevel.ts prompts
-  - modified flashcard.ts memorization prompts
-  - added index.ts for centralized prompt exports
-- overhauled learn API route in src/app/api/courses/[courseId]/learn/route.ts
-  - expanded from ~140 to ~273 lines with enhanced logic
-  - improved request handling and response streaming
-- enhanced comprehension evaluation in src/lib/learning/comprehension-evaluator.ts
-  - added ~133 lines of new evaluation logic
-  - improved assessment capabilities
-- updated learning UI in src/components/learning/learning-canvas.tsx
-- refined progress tracking in src/lib/learning/progress-tracker.ts and tests
-- removed deprecated AI modules
-  - deleted src/lib/ai/course-generator.ts
-  - deleted src/lib/ai/learning-tutor.ts
-- updated CLAUDE.md project instructions
+- modified question-selector.ts to filter and present only lowest 3 scoring options to AI
+  - filters options by score, selects bottom 3 (or all if fewer than 3)
+  - AI now chooses from pre-filtered low-scoring topics instead of all options
+  - prevents repetitive questions on same topic by ensuring variety in low-scoring areas
+- updated AI prompts to work with pre-filtered option sets
+  - removed score-based filtering instructions from prompts (now handled server-side)
+  - simplified prompt logic since AI receives only relevant low-scoring options
+  - updated conceptLearning.ts, followUpQuestion.ts, highLevel.ts, and flashcard.ts prompts
+- enhanced progress tracking and UI components
+  - improved progress-tracker.ts score calculations and phase transitions
+  - updated learning-canvas.tsx and message-stream.tsx for better user feedback
+  - added progress-sidebar.tsx improvements for clearer topic mastery display
+- refactored API endpoints for cleaner question/answer flow
+  - updated question/route.ts and answer/route.ts with new selection logic
+  - removed deprecated comprehension-evaluator.ts and streaming-evaluator.ts
+  - consolidated evaluation logic in parallel-evaluator.ts
 
-## 2025-10-10: refactored AI prompts and learning evaluation system
+## 2025-10-10: implemented context question feature with conversation threading
 
-- restructured AI prompt system in src/ai/prompts/
-  - updated conceptLearning.ts with improved prompts
-  - revised highLevel.ts prompt structure
-  - modified flashcard.ts memorization prompts
-  - added documentation in CLAUDE.md
-- enhanced learning API route in src/app/api/courses/[courseId]/learn/route.ts
-  - improved streaming evaluation logic
-  - better error handling and response formatting
-- improved comprehension evaluator in src/lib/learning/comprehension-evaluator.ts
-  - added more robust evaluation methods
-  - enhanced feedback generation
-- updated progress tracking in src/lib/learning/progress-tracker.ts
-  - refined tracking logic
-  - added tests in progress-tracker.test.ts
-- cleaned up unused AI utilities
-  - removed src/lib/ai/course-generator.ts
-  - removed src/lib/ai/learning-tutor.ts
-- updated learning canvas UI in src/components/learning/learning-canvas.tsx
+- created context-question API endpoint at src/app/api/courses/[courseId]/learn/context-question/
+  - handles student-highlighted text clarification requests
+  - supports contextThread array for follow-up question history
+  - improved system prompt to explicitly state student DON'T UNDERSTAND highlighted text
+- enhanced learning interface with text highlighting and context menu
+  - added context-menu.tsx component for highlight interactions
+  - modified learning-canvas.tsx to support text selection and context questions
+  - updated message-stream.tsx with significant conversation threading logic
+- debugged AI response quality issues
+  - fixed issue where AI responded with validation instead of clarification
+  - added <situation> tag to prompt emphasizing student confusion
+  - resolved follow-up questions repeating first answer by implementing proper context threading
+- refactored learning system architecture
+  - removed comprehension-evaluator.ts and streaming-evaluator.ts
+  - enhanced question-selector.ts with improved logic
+  - updated parallel-evaluator.ts and progress-tracker.ts
+  - created new src/lib/ai/ directory
+- improved prompts across multiple AI interactions
+  - updated conceptLearning.ts, followUpQuestion.ts, highLevel.ts prompts
+  - refined flashcard.ts memorization prompt
+  - added teaching best-practices guidance to context question prompts
 
-## 2025-10-10: refactor: implement streaming evaluation for faster UI feedback
+## 2025-10-10: refactored learning system architecture and removed deprecated evaluators
 
-- refactored comprehension evaluator to support streaming responses
-  - added evaluateAnswerStream() function that returns textStream and scorePromise
-  - enables immediate UI feedback while score calculation happens in parallel
-  - integrated conversation history context (last 10 messages) into evaluation
-  - switched from prompt-based to messages-based AI SDK pattern
-- redesigned learning API route for streaming architecture
-  - refactored POST /api/courses/[courseId]/learn/route.ts to use streaming evaluation
-  - separated streaming response (Phase 1) from database operations (Phase 2)
-  - extracted conversation history from session_memory for context-aware evaluations
-  - ensures all DB writes complete before streaming starts
-- updated UI components to handle streaming responses
-  - modified learning-canvas.tsx to process streamed evaluation feedback
-  - added support for progressive response rendering
-- refactored AI prompts for improved evaluation quality
-  - restructured conceptLearning.ts prompts for clearer evaluation criteria
-  - updated highLevel.ts prompts with better context handling
-  - improved flashcard.ts prompts for more accurate memorization assessment
-  - added combined-feedback-question.ts for unified question generation
-- enhanced progress tracking system
-  - updated progress-tracker.ts to handle streaming evaluation results
-  - added test cases in progress-tracker.test.ts for new patterns
-  - improved session memory structure for conversation history
-- cleaned up deprecated code
-  - removed src/lib/ai/course-generator.ts (46 lines)
-  - removed src/lib/ai/learning-tutor.ts (37 lines)
-  - consolidated AI logic into prompt modules
+- removed deprecated evaluator modules
+  - deleted src/lib/learning/comprehension-evaluator.ts and tests (647 lines)
+  - deleted src/lib/learning/streaming-evaluator.ts (193 lines)
+  - consolidated evaluation logic into parallel-evaluator.ts
+- enhanced question-selector.ts with improved logic (171+ lines added)
+  - updated tests in question-selector.test.ts
+  - improved phase-based question selection algorithms
+- updated AI prompts across all learning phases
+  - modified src/ai/prompts/conceptLearning.ts
+  - modified src/ai/prompts/followUpQuestion.ts
+  - modified src/ai/prompts/highLevel.ts
+  - modified src/ai/prompts/memorization/flashcard.ts
+- enhanced learning UI components
+  - updated src/components/learning/learning-canvas.tsx (145+ lines)
+  - updated src/components/learning/message-stream.tsx (402+ lines)
+  - updated src/components/learning/progress-sidebar.tsx
+  - added 70 lines to src/app/globals.css for styling
+- updated API endpoints for learning system
+  - modified src/app/api/courses/[courseId]/learn/answer/route.ts
+  - modified src/app/api/courses/[courseId]/learn/question/route.ts
 - updated documentation
-  - revised CLAUDE.md with streaming architecture notes
-  - updated src/ai/prompts/CLAUDE.md with new prompt patterns
+  - updated src/components/learning/CLAUDE.md
+  - updated src/lib/learning/CLAUDE.md
+  - updated .claude/memory/history.md
 
-## 2025-10-10: implemented parallel streaming evaluation with immediate feedback
+## 2025-10-10: cleaned up unused AI evaluator implementations
 
-- Created streaming evaluation system for instant AI feedback
-  - Added streaming-evaluator.ts with evaluateAnswerStream() function
-  - Implemented parallel streamText() for feedback and generateObject() for scoring
-  - Both AI calls use same conversation context and prompt selection logic
-  - Returns ReadableStream for text + Promise for score to enable independent timing
-- Refactored API route to support SSE streaming with parallel operations
-  - Modified submit-answer action in src/app/api/courses/[courseId]/learn/route.ts
-  - Stream starts immediately (~200ms) sending text-delta events as AI generates
-  - Score arrives independently (1-2s) via separate score event
-  - Database operations and next question generation occur after both AI calls complete
-  - Added structured SSE event types: text-delta, score, metadata, [DONE]
-- Enhanced client-side learning canvas for streaming display
-  - Updated src/components/learning/learning-canvas.tsx to handle SSE events
-  - Text feedback displays incrementally as stream arrives
-  - Score updates independently when available
-  - Next question loads only after all operations complete
-- Improved AI prompt system architecture
-  - Refactored src/ai/prompts/conceptLearning.ts with clearer structure
-  - Enhanced src/ai/prompts/highLevel.ts with better role definitions
-  - Updated src/ai/prompts/memorization/flashcard.ts for consistency
-  - Added documentation to src/ai/prompts/CLAUDE.md
-- Updated comprehension evaluator with better error handling
-  - Enhanced src/lib/learning/comprehension-evaluator.ts
-  - Added fallback score (0.5) for failed score generation
-  - Improved error messages and logging
-- Cleaned up obsolete AI service files
-  - Removed src/lib/ai/course-generator.ts (unused)
-  - Removed src/lib/ai/learning-tutor.ts (replaced by new system)
+- removed streaming-evaluator.ts (deleted file)
+  - was superseded by parallel-evaluator.ts with split feedback/score approach
+  - no active usage found in codebase
+- removed comprehension-evaluator.ts and comprehension-evaluator.test.ts (deleted files)
+  - legacy implementation only used in tests
+  - superseded by parallel-evaluator.ts for production code
+  - removed from index.ts exports
+- verified all remaining AI calls are actively used
+  - parallel-evaluator.ts: 2 AI calls (feedback stream + score) - used by answer/route.ts
+  - question-selector.ts: 1 AI call (question generation) - used by question/route.ts
+  - follow-up question generation in answer/route.ts - active in streaming flow
+- updated src/lib/learning/index.ts to remove legacy evaluator exports
 
-## 2025-10-10: refactored AI prompts and learning system architecture
+## 2025-10-10: implemented progress circle visual feedback with transient green flash
 
-- reorganized AI prompt system
-  - combined feedback/question prompts into single file (combined-feedback-question.ts)
-  - updated conceptLearning.ts, highLevel.ts, and flashcard.ts prompt structures
-  - updated CLAUDE.md with new AI interaction guidelines
-- removed deprecated AI modules
-  - deleted src/lib/ai/course-generator.ts
-  - deleted src/lib/ai/learning-tutor.ts
-- enhanced learning evaluation and progress tracking
-  - updated comprehension-evaluator.ts with improved evaluation logic
-  - enhanced progress-tracker.ts and added tests
-  - updated learn route to integrate new prompt system
-- identified conversation history storage issue
-  - discovered messages stored in browser localStorage (key: 'messages-{courseId}')
-  - database session_memory only used as fallback
-  - clearing database doesn't clear browser cache
+- updated progress sidebar to show blue circles by default, green flash on increase
+  - modified src/components/learning/progress-sidebar.tsx with conditional color logic
+  - circles remain blue unless mastery threshold reached
+  - added transient green flash animation when progress increases
+- enhanced learning canvas and message stream components
+  - updated src/components/learning/learning-canvas.tsx with expanded functionality
+  - significantly expanded src/components/learning/message-stream.tsx (402+ lines added)
+  - improved progress tracking and visual feedback integration
+- refined AI prompts for learning phases
+  - updated src/ai/prompts/conceptLearning.ts, followUpQuestion.ts, highLevel.ts
+  - modified src/ai/prompts/memorization/flashcard.ts for better prompt generation
+- improved question selection and progress tracking logic
+  - enhanced src/lib/learning/question-selector.ts with 155+ line changes
+  - updated src/lib/learning/progress-tracker.ts, parallel-evaluator.ts
+  - deleted deprecated src/lib/learning/streaming-evaluator.ts
+- updated API routes for learning endpoints
+  - modified src/app/api/courses/[courseId]/learn/answer/route.ts
+  - updated src/app/api/courses/[courseId]/learn/question/route.ts
+- added global CSS animations in src/app/globals.css (70 lines)
 
-## 2025-10-10: implemented conversation history context for learning evaluations
+## 2025-10-10: refactor context-question endpoint prompt structure
 
-- added conversation_history field to course_progress table
-  - stores array of {role, content, timestamp} messages in JSONB column
-  - enables AI to use full conversation context when evaluating answers
-  - migration added default empty array for existing records
-- updated comprehension-evaluator.ts to accept and use conversation history
-  - added conversationHistory parameter to evaluateAnswer()
-  - formats history as 'User: ...' / 'AI: ...' messages in prompt
-  - provides context for follow-up questions and progressive difficulty
-- modified progress-tracker.ts to manage conversation history
-  - saveProgress() now accepts and saves conversation_history array
-  - loads conversation history when fetching progress
-  - maintains message history across learning sessions
-- updated learning API route to pass conversation history through evaluation flow
-  - extracts conversationHistory from request body in /api/courses/[courseId]/learn/route.ts
-  - passes history to evaluateAnswer() for context-aware evaluation
-  - saves updated history back to database via progress-tracker
-- refactored AI prompts to use conversation history context
-  - updated conceptLearning.ts, highLevel.ts, and flashcard.ts prompts
-  - added conversation history section to all evaluation prompts
-  - enables AI to reference previous interactions when generating feedback
-- removed deprecated AI utility files
-  - deleted src/lib/ai/course-generator.ts (unused)
-  - deleted src/lib/ai/learning-tutor.ts (consolidated into prompts)
+- restructured context-question API prompt following best practices from prompting guide
+  - moved highlighted text and full message context to system prompt as structured XML
+  - separated message history into proper message array (assistant/user roles)
+  - changed user message to simple clarification request since context is in system
+  - added role definition and course context to system prompt
+  - implemented depth-aware response guidance (overview/standard/comprehensive)
+  - follows long-context pattern: context before instructions
+- updated src/app/api/courses/[courseId]/learn/context-question/route.ts:38-82
+  - created generateSystemPrompt() function with XML-structured context
+  - included <role>, <course_context>, <teacher_message>, <student_highlighted_text> tags
+  - added depth-based guidance for response style adaptation
+  - message history now properly flows as conversation context
+  - user query simplified to 'Please clarify this for me' (context in system)
+- improved prompt architecture aligns with anthropic best practices
+  - clear role definition establishes expert tutor identity
+  - XML tags provide structure for complex context
+  - context placement before instructions (long-context optimization)
+  - message history preserves conversational continuity
+  - positive framing with explicit teaching guidelines
 
-## 2025-10-10: refactored AI prompt system for consistent feedback patterns
+## 2025-10-10: removed targetTopic metadata from learning UI display
+
+- investigated targetTopic display issue in learning interface
+  - user noticed 'targetTopic: Cable properties and myelination: length constant, time constant, saltatory conduction' appearing at bottom of assistant responses
+  - clarified that targetTopic includes both concept name and subtopics (memorization items) - only concept name portion ('Cable properties and myelination') is an actual course concept
+  - subtopics like 'length constant, time constant, saltatory conduction' are memorization items from that concept's 'memorize.items' field
+  - confirmed targetTopic is used internally for question generation context but shouldn't be displayed to users
+- removed targetTopic from UI metadata display
+  - modified answer/route.ts to exclude targetTopic from metadata events sent to frontend
