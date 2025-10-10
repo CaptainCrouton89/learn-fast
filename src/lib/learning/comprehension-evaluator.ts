@@ -5,20 +5,20 @@
  * Based on: .docs/requirements/interactive-learning-requirements.md FR-LF-3
  */
 
-import { streamObject } from 'ai';
+import { generateObject } from 'ai';
 import { openai } from '@ai-sdk/openai';
 import { z } from 'zod';
 import { highLevelPrompts, conceptLearningPrompts, flashcardPrompts } from '@/ai/prompts';
 
 // Evaluation schema for structured AI response
 export const EvaluationSchema = z.object({
-  comprehension: z.number().min(0).max(1),
-  response: z.string(),
-  targetTopic: z.string().optional(), // For concept-learning phase
+  comprehension: z.number().min(0).max(1).describe('Comprehension score from 0 (no understanding) to 1 (complete mastery)'),
+  response: z.string().describe('Detailed feedback for the student explaining their answer quality'),
+  targetTopic: z.string().optional().describe('Specific topic being evaluated (for concept-learning phase)'),
 });
 
 /**
- * Evaluate user answer using AI with streaming support
+ * Evaluate user answer using AI with structured output
  *
  * Scoring Scale:
  * - 0.0-0.2: No understanding (reset SM-2 interval to 1)
@@ -27,9 +27,9 @@ export const EvaluationSchema = z.object({
  * - 0.6-0.8: Good understanding (increase interval, ease * 3)
  * - 0.8-1.0: Strong mastery (long interval, ease * 5)
  *
- * @returns StreamObjectResult for progressive evaluation streaming
+ * @returns Evaluation object with comprehension score and feedback
  */
-export function evaluateAnswer(params: {
+export async function evaluateAnswer(params: {
   question: string;
   userAnswer: string;
   phase: string;
@@ -43,16 +43,21 @@ export function evaluateAnswer(params: {
   // Select appropriate evaluation prompt
   const systemPrompt = getEvaluationPrompt(phase, courseName, conceptName, topics, fields);
 
-  return streamObject({
+  const fullPrompt = `${systemPrompt}
+
+Question: ${question}
+
+Student Answer: ${userAnswer}
+
+Evaluate the answer and provide a comprehension score and detailed feedback.`;
+
+  const { object } = await generateObject({
     model: openai('gpt-4.1'),
     schema: EvaluationSchema,
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'assistant', content: question },
-      { role: 'user', content: userAnswer },
-    ],
-    output: 'object',
+    prompt: fullPrompt,
   });
+
+  return { object };
 }
 
 /**
@@ -68,6 +73,14 @@ function getEvaluationPrompt(
   const userLevel = 'Some - I know the basics'; // TODO: Get from user profile
 
   switch (phase) {
+    case 'initialization':
+      // Initialization phase uses high-level evaluation (first questions)
+      return highLevelPrompts.evaluationSystem(
+        courseName,
+        topics || [],
+        userLevel
+      );
+
     case 'high-level':
       return highLevelPrompts.evaluationSystem(
         courseName,
