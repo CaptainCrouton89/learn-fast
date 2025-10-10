@@ -7,6 +7,7 @@ import { autoSaveProgress } from "@/lib/learning/progress-tracker";
 import { checkPhaseTransition } from "@/lib/learning/phase-manager";
 import { recordFlashcardAttempt } from "@/lib/learning/sm2-scheduler";
 import type { CourseProgress } from "@/types/course";
+import { shouldBypassAuth, getDevUser } from "@/lib/auth/dev-auth";
 
 /**
  * POST /api/courses/[courseId]/learn
@@ -24,13 +25,20 @@ export async function POST(
     const { courseId } = await params;
 
     // Check authentication
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    let user;
 
-    if (authError || !user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (shouldBypassAuth()) {
+      user = getDevUser();
+    } else {
+      const {
+        data: { user: authUser },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError || !authUser) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      user = authUser;
     }
 
     // Get course data
@@ -99,7 +107,7 @@ export async function POST(
       // ===================================================================
       // PHASE 1: Evaluate answer (get score for DB operations)
       // ===================================================================
-      const evaluationStream = evaluateAnswer({
+      const evaluationResult = await evaluateAnswer({
         question: questionData.question,
         userAnswer,
         phase,
@@ -109,8 +117,7 @@ export async function POST(
         fields: currentConcept?.memorize.fields,
       });
 
-      // Wait for complete evaluation to get score
-      const evaluation = await evaluationStream.object;
+      const evaluation = evaluationResult.object;
 
       // ===================================================================
       // PHASE 2: All database operations (must complete before streaming)

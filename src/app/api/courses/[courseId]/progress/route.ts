@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/utils/supabase/server";
 import { UpdateProgressRequestSchema } from "@/types/course";
+import { shouldBypassAuth, getDevUser } from "@/lib/auth/dev-auth";
 
 export async function PATCH(
   request: NextRequest,
@@ -11,13 +12,20 @@ export async function PATCH(
     const { courseId } = await params;
 
     // Check authentication
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    let user;
 
-    if (authError || !user) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401 }
-      );
+    if (shouldBypassAuth()) {
+      user = getDevUser();
+    } else {
+      const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+
+      if (authError || !authUser) {
+        return NextResponse.json(
+          { error: "Unauthorized" },
+          { status: 401 }
+        );
+      }
+      user = authUser;
     }
 
     // Validate request body
@@ -105,13 +113,20 @@ export async function GET(
     const { courseId } = await params;
 
     // Check authentication
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    let user;
 
-    if (authError || !user) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401 }
-      );
+    if (shouldBypassAuth()) {
+      user = getDevUser();
+    } else {
+      const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+
+      if (authError || !authUser) {
+        return NextResponse.json(
+          { error: "Unauthorized" },
+          { status: 401 }
+        );
+      }
+      user = authUser;
     }
 
     // Get progress
