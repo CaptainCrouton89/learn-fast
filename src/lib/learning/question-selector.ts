@@ -139,8 +139,21 @@ async function generateHighLevelQuestion(
 
   const targetTopic = topicsToFocus[Math.floor(Math.random() * topicsToFocus.length)];
 
-  // Extract topic-specific history
+  // Extract topic-specific history - STRICT: Messages MUST have metadata
   const sessionMemory = progress.session_memory?.messages || [];
+
+  // Validate all messages have required metadata (no legacy data allowed)
+  const invalidMessages = sessionMemory.filter(msg =>
+    msg.messageType !== 'feedback' && (!msg.targetTopic || !msg.messageType)
+  );
+
+  if (invalidMessages.length > 0) {
+    throw new Error(
+      `Invalid session_memory: ${invalidMessages.length} messages missing targetTopic or messageType. ` +
+      'Delete progress and recreate to continue.'
+    );
+  }
+
   const topicHistory = sessionMemory
     .filter(msg => msg.targetTopic === targetTopic && msg.messageType !== 'feedback')
     .slice(-10);
@@ -236,8 +249,21 @@ async function generateConceptQuestion(
 
   const targetTopic = topicsToFocus[Math.floor(Math.random() * topicsToFocus.length)];
 
-  // Extract topic-specific history
+  // Extract topic-specific history - STRICT: Messages MUST have metadata
   const sessionMemory = progress.session_memory?.messages || [];
+
+  // Validate all messages have required metadata (no legacy data allowed)
+  const invalidMessages = sessionMemory.filter(msg =>
+    msg.messageType !== 'feedback' && (!msg.targetTopic || !msg.messageType)
+  );
+
+  if (invalidMessages.length > 0) {
+    throw new Error(
+      `Invalid session_memory: ${invalidMessages.length} messages missing targetTopic or messageType. ` +
+      'Delete progress and recreate to continue.'
+    );
+  }
+
   const topicHistory = sessionMemory
     .filter(msg => msg.targetTopic === targetTopic && msg.messageType !== 'feedback')
     .slice(-10);

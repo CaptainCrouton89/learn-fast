@@ -100,15 +100,14 @@ export async function autoSaveProgress(params: {
   }
 
   // 3. Update performance metrics
-  const performanceMetrics = typedProgress.performance || {
-    comprehension_scores: [],
-    flashcard_accuracy: 0,
-    time_spent: 0,
-  };
+  const performanceMetrics = typedProgress.performance;
 
-  // Ensure comprehension_scores array exists (handle legacy/incorrect DB defaults)
+  if (!performanceMetrics) {
+    throw new Error('Performance metrics missing. Delete and recreate progress.');
+  }
+
   if (!performanceMetrics.comprehension_scores) {
-    performanceMetrics.comprehension_scores = [];
+    throw new Error('comprehension_scores missing from performance metrics. Delete and recreate progress.');
   }
 
   performanceMetrics.comprehension_scores.push(comprehension);
@@ -119,15 +118,19 @@ export async function autoSaveProgress(params: {
   // 4. Update session_memory (keep last 20 messages)
   // Store conversation in correct order: assistant asks question, user provides answer
 
-  // Handle legacy data: session_memory might be an array instead of object
-  let sessionMemory = typedProgress.session_memory;
+  // Session memory MUST be a valid object with messages array
+  const sessionMemory = typedProgress.session_memory;
   if (!sessionMemory || Array.isArray(sessionMemory)) {
-    sessionMemory = { messages: [], context: null };
+    throw new Error('Invalid session_memory format - expected object with messages array. Delete and recreate progress.');
   }
 
-  // Ensure messages array exists
   if (!sessionMemory.messages || !Array.isArray(sessionMemory.messages)) {
-    sessionMemory.messages = [];
+    throw new Error('Invalid session_memory.messages format - expected array. Delete and recreate progress.');
+  }
+
+  // targetTopic is REQUIRED for all questions (except feedback messages)
+  if (!targetTopic) {
+    throw new Error('targetTopic is required for progress tracking. Question generation must provide targetTopic.');
   }
 
   sessionMemory.messages.push(

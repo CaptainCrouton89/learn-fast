@@ -196,6 +196,11 @@ export async function POST(
           const comprehension = scoreResult!.comprehension;
           const targetTopic = scoreResult!.targetTopic;
 
+          // STRICT: targetTopic is REQUIRED for all questions
+          if (!targetTopic) {
+            throw new Error('targetTopic missing from score result. AI evaluation must provide targetTopic.');
+          }
+
           try {
             // Auto-save progress
             await autoSaveProgress({
