@@ -5,10 +5,10 @@
  * Based on: .docs/plans/learn-endpoint-refactor.md
  */
 
-import { streamText, generateObject } from 'ai';
+import { conceptLearningPrompts, flashcardPrompts, highLevelPrompts } from '@/ai/prompts';
 import { openai } from '@ai-sdk/openai';
+import { generateObject, streamText } from 'ai';
 import { z } from 'zod';
-import { highLevelPrompts, conceptLearningPrompts, flashcardPrompts } from '@/ai/prompts';
 
 // Schema for parallel score generation
 const ScoreSchema = z.object({
@@ -52,58 +52,73 @@ export async function evaluateAnswerParallel(params: {
 }): Promise<ParallelEvaluation> {
   const { question, userAnswer, phase, courseName, conceptName, topics, fields, conversationHistory } = params;
 
-  // Select appropriate evaluation prompt
-  const systemPrompt = getEvaluationPrompt(phase, courseName, conceptName, topics, fields);
+  // Select appropriate evaluation prompts (separate for feedback and scoring)
+  const systemPromptFeedback = getEvaluationPrompt(phase, courseName, conceptName, topics, fields, false); // Feedback only
+  const systemPromptScore = getEvaluationPrompt(phase, courseName, conceptName, topics, fields, true); // With topic identification
 
-  // Build messages array for AI SDK
-  const messages: Array<{
+  // Build messages array for feedback streaming (no topic identification)
+  const feedbackMessages: Array<{
     role: "system" | "user" | "assistant";
     content: string;
   }> = [
     {
       role: "system",
-      content: systemPrompt,
+      content: `${systemPromptFeedback}
+
+<critical-instruction>
+Provide ONLY the feedback text in your response. DO NOT include the comprehension score, metadata, or topic names in your text - those will be calculated separately. Focus purely on educational feedback.
+</critical-instruction>`,
     },
   ];
 
-  // Add conversation history (last 10 messages for context)
+  // Build messages array for score generation (with topic identification)
+  const scoreMessages: Array<{
+    role: "system" | "user" | "assistant";
+    content: string;
+  }> = [
+    {
+      role: "system",
+      content: systemPromptScore,
+    },
+  ];
+
+  // Add conversation history to both (last 10 messages for context)
   if (conversationHistory && conversationHistory.length > 0) {
     conversationHistory.slice(-10).forEach((entry) => {
-      messages.push({
-        role: entry.role === "user" ? "user" : "assistant",
+      const msg = {
+        role: entry.role === "user" ? ("user" as const) : ("assistant" as const),
         content: entry.content,
-      });
+      };
+      feedbackMessages.push(msg);
+      scoreMessages.push(msg);
     });
   }
 
-  // Add current question and answer
-  messages.push({
+  // Add current question and answer to both
+  feedbackMessages.push({
     role: "assistant",
     content: question,
   });
-  messages.push({
+  feedbackMessages.push({
+    role: "user",
+    content: userAnswer,
+  });
+
+  scoreMessages.push({
+    role: "assistant",
+    content: question,
+  });
+  scoreMessages.push({
     role: "user",
     content: userAnswer,
   });
 
   // Start parallel AI calls
 
-  // 1. Stream feedback text for immediate UI updates (no score in text)
-  const feedbackPrompt = `${systemPrompt}
-
-<critical-instruction>
-Provide ONLY the feedback text in your response. DO NOT include the comprehension score in your text - that will be calculated separately. Focus purely on educational feedback.
-</critical-instruction>`;
-
+  // 1. Stream feedback text for immediate UI updates (no score, no metadata in text)
   const textResult = await streamText({
-    model: openai('gpt-4.1'),
-    messages: [
-      {
-        role: "system",
-        content: feedbackPrompt,
-      },
-      ...messages.slice(1), // Skip original system message, use modified one
-    ],
+    model: openai('gpt-4.1-mini'),
+    messages: feedbackMessages,
   });
 
   // Create async iterable for text streaming
@@ -116,9 +131,9 @@ Provide ONLY the feedback text in your response. DO NOT include the comprehensio
   // 2. Generate comprehension score in parallel (structured output only)
   const scorePromise = (async () => {
     const { object } = await generateObject({
-      model: openai('gpt-4.1'),
+      model: openai('gpt-4.1-mini'),
       schema: ScoreSchema,
-      messages,
+      messages: scoreMessages,
     });
     return {
       comprehension: object.comprehension,
@@ -134,16 +149,25 @@ Provide ONLY the feedback text in your response. DO NOT include the comprehensio
 
 /**
  * Get evaluation prompt based on current phase
- * Reuses logic from comprehension-evaluator.ts for consistency
+ * @param includeTopicIdentification - If true, adds topic identification instruction for structured output
  */
 function getEvaluationPrompt(
   phase: string,
   courseName: string,
   conceptName?: string,
   topics?: string[],
-  fields?: string[]
+  fields?: string[],
+  includeTopicIdentification: boolean = false
 ): string {
   const userLevel = 'Some - I know the basics'; // TODO: Get from user profile
+
+  const topicIdentificationSection = (includeTopicIdentification && topics && topics.length > 0)
+    ? `\n\n<topic-identification>
+When evaluating, identify which specific topic from the list this answer primarily addresses.
+Choose the most relevant topic from: ${topics.join(', ')}
+Return this as 'targetTopic' in your structured response.
+</topic-identification>`
+    : '';
 
   switch (phase) {
     case 'initialization':
@@ -152,14 +176,14 @@ function getEvaluationPrompt(
         courseName,
         topics || [],
         userLevel
-      );
+      ) + topicIdentificationSection;
 
     case 'high-level':
       return highLevelPrompts.evaluationSystem(
         courseName,
         topics || [],
         userLevel
-      );
+      ) + topicIdentificationSection;
 
     case 'concept-learning':
       return conceptLearningPrompts.evaluationSystem(
@@ -167,7 +191,7 @@ function getEvaluationPrompt(
         topics || [],
         undefined, // unmasteredTopics - will be calculated if needed
         userLevel
-      );
+      ) + topicIdentificationSection;
 
     case 'memorization':
       return flashcardPrompts.evaluationSystem(

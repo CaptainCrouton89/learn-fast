@@ -20,6 +20,7 @@ export type QuestionType =
 export interface QuestionData {
   question: string;
   questionType: QuestionType;
+  concept: string;            // REQUIRED: Which concept this question is about
   targetTopic?: string;      // For concept-learning phase
   targetItem?: string;        // For memorization phase
   hint?: string;              // Optional hint

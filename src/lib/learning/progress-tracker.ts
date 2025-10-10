@@ -63,13 +63,18 @@ export async function autoSaveProgress(params: {
   // Cast to typed progress
   const typedProgress = progress as unknown as CourseProgress;
 
+  // Validate conceptName is provided
+  if (!conceptName) {
+    throw new Error('conceptName is required for progress tracking');
+  }
+
   // 2. Update concepts_progress based on phase
   const conceptsProgress = typedProgress.concepts_progress || {};
 
-  if (!conceptsProgress[conceptName!]) {
+  if (!conceptsProgress[conceptName]) {
     // Initialize concept progress if it doesn't exist
-    conceptsProgress[conceptName!] = {
-      conceptName: conceptName!,
+    conceptsProgress[conceptName] = {
+      conceptName: conceptName,
       itemsProgress: {},
       topicProgress: {},
       specialQuestionsAsked: [],
@@ -77,7 +82,7 @@ export async function autoSaveProgress(params: {
     };
   }
 
-  const conceptProgress = conceptsProgress[conceptName!];
+  const conceptProgress = conceptsProgress[conceptName];
 
   // Update based on question type
   if ((questionType === 'concept' || questionType === 'high-level') && targetTopic) {
@@ -113,12 +118,22 @@ export async function autoSaveProgress(params: {
 
   // 4. Update session_memory (keep last 20 messages)
   // Store conversation in correct order: assistant asks question, user provides answer
-  const sessionMemory = typedProgress.session_memory || { messages: [], context: null };
+
+  // Handle legacy data: session_memory might be an array instead of object
+  let sessionMemory = typedProgress.session_memory;
+  if (!sessionMemory || Array.isArray(sessionMemory)) {
+    sessionMemory = { messages: [], context: null };
+  }
+
+  // Ensure messages array exists
+  if (!sessionMemory.messages || !Array.isArray(sessionMemory.messages)) {
+    sessionMemory.messages = [];
+  }
+
   sessionMemory.messages.push(
-    { role: 'assistant', content: question }, // AI asks the question
-    { role: 'user', content: userAnswer }     // User answers the question
+    { role: 'assistant', content: question, targetTopic, messageType: 'question' },
+    { role: 'user', content: userAnswer, targetTopic, messageType: 'answer' }
   );
-  // Note: aiResponse (feedback) becomes the next question in the next interaction
 
   // Keep only last 20 messages
   if (sessionMemory.messages.length > 20) {
@@ -162,8 +177,8 @@ function updateTopicProgress(
   topicProgress.attempts.push(attempt);
 
   // Update current comprehension (use exponential moving average)
-  // New score has 30% weight, previous has 70%
-  const alpha = 0.3;
+  // New score has 60% weight, previous has 40% - more responsive to recent performance
+  const alpha = 0.6;
   topicProgress.currentComprehension =
     alpha * attempt.aiResponse.comprehension +
     (1 - alpha) * topicProgress.currentComprehension;

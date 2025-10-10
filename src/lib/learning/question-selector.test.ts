@@ -83,7 +83,7 @@ async function testHighLevelPhase() {
   });
 
   try {
-    const question = await selectNextQuestion(progress, sampleCourse);
+    const question = await selectNextQuestion(progress, sampleCourse, 'standard', 'Some - I know the basics', '1week');
 
     console.log('Question Generated:');
     console.log('  Type:', question.questionType);
@@ -122,7 +122,7 @@ async function testConceptLearningPhase() {
   });
 
   try {
-    const question = await selectNextQuestion(progress, sampleCourse);
+    const question = await selectNextQuestion(progress, sampleCourse, 'standard', 'Some - I know the basics', '1week');
 
     console.log('Question Generated:');
     console.log('  Type:', question.questionType);
@@ -199,7 +199,7 @@ async function testMemorizationPhase() {
   });
 
   try {
-    const question = await selectNextQuestion(progress, sampleCourse);
+    const question = await selectNextQuestion(progress, sampleCourse, 'standard', 'Some - I know the basics', '1week');
 
     console.log('Question Generated:');
     console.log('  Type:', question.questionType);
@@ -240,7 +240,7 @@ async function testDrawingConnectionsPhase() {
   });
 
   try {
-    const question = await selectNextQuestion(progress, sampleCourse);
+    const question = await selectNextQuestion(progress, sampleCourse, 'standard', 'Some - I know the basics', '1week');
 
     console.log('Question Generated:');
     console.log('  Type:', question.questionType);
@@ -295,7 +295,7 @@ async function testAllItemsMastered() {
   });
 
   try {
-    await selectNextQuestion(progress, sampleCourse);
+    await selectNextQuestion(progress, sampleCourse, 'standard', 'Some - I know the basics', '1week');
     console.error('✗ FAILED: Should have thrown error for all items mastered');
     throw new Error('Expected error not thrown');
   } catch (error) {
@@ -319,7 +319,7 @@ async function testConceptNotFound() {
   });
 
   try {
-    await selectNextQuestion(progress, sampleCourse);
+    await selectNextQuestion(progress, sampleCourse, 'standard', 'Some - I know the basics', '1week');
     console.error('✗ FAILED: Should have thrown error for concept not found');
     throw new Error('Expected error not thrown');
   } catch (error) {
@@ -343,7 +343,7 @@ async function testEmptyProgress() {
   });
 
   try {
-    const question = await selectNextQuestion(progress, sampleCourse);
+    const question = await selectNextQuestion(progress, sampleCourse, 'standard', 'Some - I know the basics', '1week');
 
     console.log('Question Generated:');
     console.log('  Type:', question.questionType);
@@ -395,7 +395,7 @@ async function testNoUnmasteredTopics() {
   });
 
   try {
-    const question = await selectNextQuestion(progress, sampleCourse);
+    const question = await selectNextQuestion(progress, sampleCourse, 'standard', 'Some - I know the basics', '1week');
 
     console.log('Question Generated:');
     console.log('  Type:', question.questionType);
@@ -444,7 +444,7 @@ async function testMultipleTopicsSameComprehension() {
   });
 
   try {
-    const question = await selectNextQuestion(progress, sampleCourse);
+    const question = await selectNextQuestion(progress, sampleCourse, 'standard', 'Some - I know the basics', '1week');
 
     console.log('Question Generated:');
     console.log('  Type:', question.questionType);
@@ -504,7 +504,7 @@ async function testItemsSameNextDuePosition() {
   });
 
   try {
-    const question = await selectNextQuestion(progress, sampleCourse);
+    const question = await selectNextQuestion(progress, sampleCourse, 'standard', 'Some - I know the basics', '1week');
 
     console.log('Question Generated:');
     console.log('  Type:', question.questionType);
@@ -528,7 +528,7 @@ async function testLargeCourse() {
 
   try {
     const startTime = Date.now();
-    const question = await selectNextQuestion(progress, largeCourse);
+    const question = await selectNextQuestion(progress, largeCourse, 'standard', 'Some - I know the basics', '1week');
     const duration = Date.now() - startTime;
 
     console.log('Question Generated:');
@@ -582,7 +582,7 @@ async function testConceptLearningAllTopicsExceptOne() {
   });
 
   try {
-    const question = await selectNextQuestion(progress, sampleCourse);
+    const question = await selectNextQuestion(progress, sampleCourse, 'standard', 'Some - I know the basics', '1week');
 
     console.log('Question Generated:');
     console.log('  Type:', question.questionType);
@@ -642,7 +642,7 @@ async function testMemorizationOneItemOverdue() {
   });
 
   try {
-    const question = await selectNextQuestion(progress, sampleCourse);
+    const question = await selectNextQuestion(progress, sampleCourse, 'standard', 'Some - I know the basics', '1week');
 
     console.log('Question Generated:');
     console.log('  Type:', question.questionType);
@@ -685,7 +685,7 @@ async function testFlashcardFieldsPopulation() {
   });
 
   try {
-    const question = await selectNextQuestion(progress, sampleCourse);
+    const question = await selectNextQuestion(progress, sampleCourse, 'standard', 'Some - I know the basics', '1week');
 
     console.log('Question Generated:');
     console.log('  Type:', question.questionType);
@@ -745,7 +745,7 @@ async function testNoItemsDue() {
   });
 
   try {
-    const question = await selectNextQuestion(progress, sampleCourse);
+    const question = await selectNextQuestion(progress, sampleCourse, 'standard', 'Some - I know the basics', '1week');
 
     console.log('Question Generated:');
     console.log('  Type:', question.questionType);

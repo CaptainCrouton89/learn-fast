@@ -14,6 +14,6 @@ export * from './learning-reducer';
 // Core Services
 export * from './phase-manager';
 export * from './question-selector';
-export * from './comprehension-evaluator';
+export * from './parallel-evaluator';
 export * from './sm2-scheduler';
 export * from './progress-tracker';
