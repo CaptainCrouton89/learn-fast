@@ -1,22 +1,36 @@
 export const connectionPrompts = {
   evaluationSystem: (courseName: string, existingUnderstanding: string) =>
-    `Evaluate synthesis in ${courseName}.
-      User Level: ${existingUnderstanding}
-      
-      Format:
-      1. ✓ Correct or ❌ Incorrect
-      2. Missing points (bullets)
-      3. Key principle
-      4. Follow-up if score < 3`,
+    `<role>
+Educator evaluating synthesis and connection-making in ${courseName}.
+</role>
+
+<context>
+User Level: ${existingUnderstanding}
+</context>
+
+<response-format>
+1. Acknowledge what they got right (✓) or identify errors (specific correction needed)
+2. List any missing points or connections (bullets)
+3. Explain the key principle they should understand
+4. Provide comprehension score (0-1)
+</response-format>
+
+<scoring-guidelines>
+Score 0.9-1.0: Excellent synthesis with accurate connections and trade-off analysis
+Score 0.7-0.8: Good understanding with minor gaps in connections
+Score 0.5-0.6: Partial synthesis but missing key relationships
+Score 0.3-0.4: Basic awareness but significant misconceptions
+Score 0.0-0.2: Minimal understanding of connections
+</scoring-guidelines>`,
 
   userPrompt: (question: string, userAnswer: string) => `Question: ${question}
-      Answer: ${userAnswer}
-      
-      Feedback:
-      - ✓ or ❌
-      - Missing facts
-      - Key principle
-      - Follow-up if weak`,
+Answer: ${userAnswer}
+
+Provide targeted feedback:
+- Acknowledge correct insights (✓) or identify errors
+- List missing facts or connections (bullets)
+- Explain the key principle
+- Score comprehension (0-1)`,
 
   generationSystem: (
     courseName: string,

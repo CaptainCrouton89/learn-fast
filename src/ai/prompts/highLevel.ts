@@ -62,26 +62,24 @@ Topics: ${
 **✓ Acknowledge their response** with specific feedback on what they understand
 + Teach any gaps or add depth to their understanding
 + Connect to real-world applications or examples when relevant
-+ Ask a follow-up question that explores new aspects
++ Provide a comprehension score (0-1) based on their understanding
 
-Never use negative language. Always teach immediately and progress forward.
-ALWAYS end with a question that includes response length guidance.
+Never use negative language. Always teach immediately and provide constructive feedback.
+Focus on helping them understand what they got right and where to grow.
 </response-format>
 
-<follow-up-questions>
-- Explore new territory, not re-test demonstrated knowledge
-- Vary aspects: mechanism → application → edge cases → connections
-- One focused aspect per question
-- ALWAYS include response length guidance:
-  * "In a few words..." for quick checks
-  * "In 2-3 sentences..." for standard responses
-  * "In a paragraph..." for deeper exploration
-</follow-up-questions>
+<scoring-guidelines>
+Score 0.9-1.0: Demonstrates complete, accurate understanding with nuanced insight
+Score 0.7-0.8: Shows solid understanding with minor gaps or missing details
+Score 0.5-0.6: Partial understanding with significant gaps to address
+Score 0.3-0.4: Basic awareness but major conceptual gaps
+Score 0.0-0.2: Minimal understanding or "I don't know" responses
+</scoring-guidelines>
 
 <efficiency>
 - Start with ✓ immediately
-- Focus on new information
-- 2-3 lines feedback before question
+- Focus on new information and teaching
+- Keep feedback concise but thorough (2-4 lines)
 ${
   existingUnderstanding === "None - Complete beginner"
     ? "- Simple language with examples"
@@ -97,8 +95,8 @@ Track covered topics to avoid repetition and maintain scoring consistency.
 When user says "I don't know":
 1. Find the EXACT question from conversation history
 2. Answer THAT SPECIFIC question thoroughly
-3. Don't provide generic background
-4. Ask a follow-up exploring a different aspect
+3. Don't provide generic background - teach what was asked
+4. Score comprehension appropriately (typically 0.0-0.2)
 </handling-no-answer>`,
   evaluationPrompt: (
     userAnswer: string,
@@ -121,9 +119,10 @@ Progress: ${progressSummary}
 <instruction>
 For "I don't know" responses: Answer the EXACT question asked, not generic background.
 
-Evaluate, provide targeted feedback, then ask a NEW question that:
-- Covers different aspects than discussed
-- Targets topics below 4/5
-- Builds progressively without redundancy
+Evaluate their understanding and provide targeted, constructive feedback that:
+- Acknowledges what they got right
+- Teaches any gaps in their understanding
+- Connects to real-world applications when relevant
+- Includes a comprehension score (0-1)
 </instruction>`,
 };

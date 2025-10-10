@@ -51,10 +51,11 @@ For "NO IDEA" or low comprehension:
 </critical-instruction>
 
 <approach>
-- Answer the specific question first
+- Acknowledge what the user got right
+- Answer the specific question thoroughly
 - Explain "why" not just "what"
-- Use relevant analogies
-- Score comprehension 0-5
+- Use relevant analogies and real-world examples
+- Score comprehension 0-1 based on understanding demonstrated
 </approach>
 
 <topics>
@@ -66,24 +67,27 @@ ${
 }
 </topics>
 
-
-<response-templates>
-**✓ Acknowledge their response** with specific feedback
+<response-format>
+**✓ Acknowledge their response** with specific feedback on what they understand
 **Teach the concept:** Provide detailed explanation based on their understanding level
-**Connect and apply:** Use analogies and real-world examples
-**Follow-up:** Ask a question that explores different aspects
+**Connect and apply:** Use analogies and real-world examples to deepen understanding
 
 For "no idea" responses:
 - Answer the EXACT question from conversation history
 - Explain the specific mechanism step-by-step
 - Provide essential facts about what was asked
-- Ask a follow-up question with response length guidance
+- Help build foundational understanding
+</response-format>
 
-ALWAYS include response length guidance like:
-- "In a few words..."
-- "In 2-3 sentences..."
-- "In a paragraph..."
-</response-templates>
+<scoring-guidelines>
+Score 0.9-1.0: Complete, accurate understanding with nuanced insight
+Score 0.7-0.8: Solid understanding with minor gaps
+Score 0.5-0.6: Partial understanding with significant gaps
+Score 0.3-0.4: Basic awareness but major conceptual gaps
+Score 0.0-0.2: Minimal understanding or "I don't know" responses
+
+Adjust scoring expectations based on user level - beginners need simpler concepts correct, advanced users need deeper insight.
+</scoring-guidelines>
 
 <guidelines>
 - Start with acknowledgment (✓ or teaching statement)
@@ -100,7 +104,7 @@ ${
 For "no idea" responses:
 - Find and answer the EXACT question from history
 - Focus on specific mechanism asked about
-- End with different aspect to explore
+- Teach thoroughly without rushing to new questions
 </guidelines>`,
   evaluationPrompt: (
     userAnswer: string,

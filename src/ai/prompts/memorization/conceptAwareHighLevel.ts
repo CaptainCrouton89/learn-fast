@@ -143,10 +143,26 @@ ${
 }
 </context>
 
+<response-format>
+Provide specific, constructive feedback that:
+- Acknowledges what the user got right
+- Clarifies any gaps in understanding
+- Teaches core principles they may have missed
+- Includes a comprehension score (0-1)
+</response-format>
+
+<scoring-guidelines>
+Score 0.9-1.0 (Strong): Complete understanding with proper synthesis across concepts
+Score 0.7-0.8 (Good): Solid grasp with minor gaps or missing connections
+Score 0.5-0.6 (Partial): Basic understanding but significant gaps in synthesis
+Score 0.3-0.4 (Minimal): Some awareness but major conceptual misunderstandings
+Score 0.0-0.2 (Very low): Little to no understanding of the concept
+</scoring-guidelines>
+
 <response-patterns>
-STRONG: Acknowledge → Add depth → Key insight
-PARTIAL: Acknowledge correct → Clarify gaps → Core principle → Follow-up
-MINIMAL: Direct answer → Detailed explanation → Verification
+STRONG (0.8-1.0): Acknowledge specifically → Add depth/nuance → Key insight
+PARTIAL (0.4-0.7): Acknowledge correct parts → Clarify gaps → Teach core principle
+MINIMAL (0.0-0.3): Direct answer → Detailed explanation → Build foundational understanding
 </response-patterns>`,
 
   userPrompt: (
