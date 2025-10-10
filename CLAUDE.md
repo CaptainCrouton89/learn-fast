@@ -47,6 +47,7 @@ Adds individual shadcn/ui components to the project
 - Uses React Server Components by default
 
 **Supabase Integration:**
+- **IMPORTANT:** This project uses a remote Supabase instance only. Do NOT use local Supabase or `supabase start/stop` commands.
 - Three separate client creation patterns for different contexts:
   - `src/utils/supabase/server.ts` - Server Components (uses `cookies()` from `next/headers`)
   - `src/utils/supabase/client.ts` - Client Components (browser-only)
@@ -55,6 +56,7 @@ Adds individual shadcn/ui components to the project
 - Route protection implemented in `src/utils/supabase/middleware.ts:39-43` - redirects `/private` to `/login` if unauthenticated
 - Auth confirmation flow via email OTP handled in `src/app/auth/confirm/route.ts`
 - Generated database types stored in `src/types/database.types.ts`
+- All database operations and migrations should be managed through the Supabase web dashboard or CLI connected to the remote instance
 
 **TypeScript Configuration:**
 - Path alias: `@/*` maps to `./src/*`
@@ -80,16 +82,9 @@ Adds individual shadcn/ui components to the project
 Required in `.env.local`:
 - `NEXT_PUBLIC_SUPABASE_URL` - Supabase project URL
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` - Supabase anonymous key
+- `OPENAI_API_KEY` - OpenAI API key for AI learning system
 
 See `.env.example` for template.
-
-## Supabase Local Development
-
-Local Supabase configured in `supabase/config.toml`:
-- API port: 54321
-- Database port: 54322
-- Studio port: 54323
-- Inbucket (email testing): 54324
 
 ## Key Implementation Patterns
 
@@ -113,4 +108,3 @@ Local Supabase configured in `supabase/config.toml`:
 - `components.json` - shadcn/ui configuration
 - `next.config.ts` - Next.js configuration (TypeScript)
 - `tsconfig.json` - TypeScript compiler options
-- `supabase/config.toml` - Supabase local development configuration

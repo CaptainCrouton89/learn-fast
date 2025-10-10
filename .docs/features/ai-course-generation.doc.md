@@ -1,243 +1,489 @@
-# AI-Powered Adaptive Course Generation
+# AI-Powered Course Generation
 
 ## Overview
-Transforms any learning topic into a structured, time-optimized course through intelligent analysis, topic refinement, and parallel content generation. The system evaluates topic appropriateness, guides users through clarification, and generates comprehensive course structures with detailed concepts tailored to available time and existing knowledge.
+Transforms any learning material or topic into a structured, personalized course through AI-powered generation. Users provide content via text, URL, or topic description, configure learning preferences (depth, time, prior knowledge), and the system generates a complete course with modules, lessons, exercises, and progress tracking.
 
 ## User Perspective
-Users provide a broad topic (e.g., "machine learning"), specify time availability (15 minutes to 12+ hours), and indicate their background knowledge. The system analyzes whether the topic is appropriately scoped, asks clarifying questions to refine focus, then generates a complete course structure with concepts, prerequisite knowledge, and cross-concept connections.
+Users interact with a multi-step wizard dialog that collects:
+1. Course name and content type (text/URL/topic description)
+2. Learning materials or topic description
+3. Learning preferences: depth level (overview/standard/comprehensive), time available (hours/days/weeks), and prior knowledge
+
+After submission, the wizard displays a progress indicator while AI generates the course structure. Upon completion, users are redirected to the course learning interface to begin their personalized learning journey.
 
 ## Data Flow
-1. User initiates with topic, time availability, and existing understanding
-2. AI analyzes topic appropriateness and generates clarifying questions via `analyzeTopic()`
-3. User responds to clarification questions
-4. AI refines topic to optimal scope via `refineTopic()`
-5. AI generates base course structure with concepts via `generateCourseStructure()`
-6. System generates detailed concept information in parallel using `Promise.all()`
-7. Complete course object returned with all concepts fully populated
+1. User opens CreateCourseWizard dialog and fills form with course details
+2. Form validates input against `GenerateCourseRequestSchema` using react-hook-form + zod
+3. Client POSTs validated data to `/api/courses/generate` endpoint
+4. API authenticates user via Supabase server client
+5. API calls `generateCourse()` which sends content + preferences to OpenAI GPT-4.1
+6. AI generates structured `CourseJSON` matching `CourseJSONSchema` (modules → lessons → exercises)
+7. API calculates estimated hours via `estimateCourseHours()`
+8. API saves course to Supabase `courses` table with user_id, course_data, and metadata
+9. API creates initial progress record in `course_progress` table
+10. Client receives courseId and redirects to `/learn/[courseId]`
 
 ## Implementation
 
 ### Key Files
-- `src/ai/courseService.ts` - Core course generation logic
-- `src/ai/index.ts` - Public AIService interface exposing course methods
-- `src/ai/prompts/course.ts` - System prompt for course structure generation
-- `src/ai/prompts/topicRefinement.ts` - Prompts for topic analysis and refinement
-- `src/ai/prompts/conceptDetail.ts` - Prompt for detailed concept expansion
-- `src/ai/schemas.ts` - Zod schemas for structured AI output validation
+- `src/components/courses/create-course-wizard.tsx` - Client UI wizard component with form validation
+- `src/app/api/courses/generate/route.ts` - API endpoint handling course generation requests
+- `src/lib/ai/course-generator.ts` - Core AI generation logic using Vercel AI SDK
+- `src/ai/prompts/course-generator.ts` - Prompt templates for course structure and tutoring
+- `src/types/course.ts` - Zod schemas and TypeScript types for all course entities
 
-### Topic Analysis Phase
+### Database
+- Tables: `courses` - Stores course metadata, JSONB course_data, and generation metadata
+- Tables: `course_progress` - Tracks user progress through modules/lessons with session memory
+- Schema: `course_data` column contains full `CourseJSON` structure as JSONB
+- Schema: `metadata` column contains source_type, sources[], depth, estimated_hours, generated_at
 
-**Function**: `CourseService.analyzeTopic()`
-**Location**: `src/ai/courseService.ts:13-40`
+### User Interface Component
 
-Uses `generateObject()` with fast model to evaluate:
-- Whether topic is appropriately scoped for available time
-- Why topic may be too broad/narrow
-- Suggested topic refinements
-- Clarifying questions to guide user toward better scope
+**File**: `src/components/courses/create-course-wizard.tsx`
 
-**Input Schema**:
-```typescript
-z.object({
-  is_appropriate: z.boolean(),
-  reason: z.string(),
-  suggested_refinements: z.array(z.string()),
-  clarifying_questions: z.array(z.string()),
-})
-```
+**Component**: `CreateCourseWizard`
+- **Props**: `open: boolean`, `onOpenChange: (open: boolean) => void`
+- **State**: Three-step flow ("input" → "generating" → "success")
+- **Form**: react-hook-form with zodResolver validation
+- **Validation**: `GenerateCourseRequestSchema` ensures valid input structure
 
-**Prompt Strategy**: Uses time-complexity guidelines to recommend scope
-- 15 min: Single focused aspect
-- 30 min: Narrow topic (2-3 facets)
-- 1 hour: Moderate breadth
-- 2+ hours: Complex deep-dive
+**Input Step** (lines 136-312):
+- Course name field (1-200 chars)
+- Content type tabs: Text, URL, or Topic
+- Dynamic content input (Textarea for text/topic, Input for URL)
+- Preferences: depth (overview/standard/comprehensive) and time (hours/days/weeks)
+- Optional prior knowledge textarea
+- Form submission triggers POST to API
 
-Reference: `src/ai/prompts/topicRefinement.ts:17-22`
+**Generating Step** (lines 314-326):
+- Loading spinner and progress bar
+- Simulated progress animation (0% → 90% over 4.5s)
+- Sets to 100% when API responds
+- Cannot close dialog during generation
 
-### Topic Refinement Phase
+**Success Step** (lines 328-342):
+- Success indicator with green checkmark
+- Auto-redirects to `/learn/[courseId]` after 1.5s
+- Closes dialog after navigation
 
-**Function**: `CourseService.refineTopic()`
-**Location**: `src/ai/courseService.ts:42-58`
+**Error Handling**:
+- API errors displayed via toast notification
+- Resets to input step on failure
+- Preserves form data for retry
 
-Takes user's response to clarifying questions and generates refined topic string suitable for course generation. Uses `generateText()` to synthesize:
-- User's specific interests from clarification responses
-- Appropriate scope for time available
-- Clear learning outcomes
-- Focused boundaries
+### API Endpoint
 
-Returns single refined topic string ready for course structure generation.
+**File**: `src/app/api/courses/generate/route.ts`
 
-### Course Structure Generation
+**Endpoint**: `POST /api/courses/generate`
 
-**Function**: `CourseService.generateCourseStructure()`
-**Location**: `src/ai/courseService.ts:60-117`
+**Authentication** (lines 8-18):
+- Creates Supabase server client via `createClient()`
+- Calls `supabase.auth.getUser()` to verify session
+- Returns 401 Unauthorized if auth fails
 
-Two-phase generation process:
+**Request Validation** (lines 20-31):
+- Parses JSON body from request
+- Validates against `GenerateCourseRequestSchema` using Zod
+- Returns 400 with validation error details if invalid
+- Extracts `name`, `content`, `preferences` from validated data
 
-**Phase 1: Base Structure** (lines 69-85)
-- Uses reasoning model with medium effort (`models.reasoningHigh`)
-- Leverages `CourseGenerationSchema` for structured output
-- Generates:
-  - Course name with time indication
-  - Background knowledge prerequisites (scaled by user level)
-  - List of concept names only
-  - Cross-concept connection scenarios
+**AI Generation** (lines 33-40):
+- Calls `generateCourse()` with content, preferences, courseName
+- Waits for complete `CourseJSON` structure from OpenAI
+- Calculates total estimated hours via `estimateCourseHours()`
 
-**Schema**: `CourseGenerationSchema` (`src/ai/schemas.ts:33-44`)
-```typescript
+**Database Persistence** (lines 42-65):
+- Inserts course record into `courses` table:
+  - `user_id`: Authenticated user ID
+  - `name`: User-provided course name
+  - `description`: AI-generated course description
+  - `directory_path`: Default "/" (unused in current implementation)
+  - `course_data`: Complete `CourseJSON` as JSONB
+  - `metadata`: Source type, sources, depth, estimated_hours, timestamp
+- Uses `.select().single()` to return inserted course
+- Throws error if database insert fails
+
+**Progress Initialization** (lines 67-80):
+- Creates initial `course_progress` record
+- Sets `current_module: 0`, `current_lesson: 0`
+- Does NOT fail request if progress creation fails (logged only)
+- Allows user to start course even if progress tracking has issues
+
+**Response** (lines 82-89):
+```json
 {
-  name: string,
-  backgroundKnowledge: string[] | undefined,
-  concepts: Array<{ name: string }>,
-  "drawing-connections": string[]
+  "data": {
+    "courseId": "uuid",
+    "course": CourseJSON,
+    "estimatedHours": 8.5
+  },
+  "message": "Course generated successfully"
 }
 ```
 
-**Phase 2: Parallel Concept Expansion** (lines 87-108)
-- Uses `Promise.all()` to generate all concepts simultaneously
-- Each concept processed via `generateObject()` with `ConceptDetailSchema`
-- Uses mini reasoning model (`models.reasoningMini`) for efficiency
-- Generates for each concept:
-  - High-level topics to understand
-  - Memorization structure (fields + items)
-  - Domain-specific field headers (not generic "Definition")
+**Error Responses**:
+- 401: Authentication failed
+- 400: Invalid request schema
+- 500: AI generation or database error
 
-**Schema**: `ConceptDetailSchema` (`src/ai/schemas.ts:46-66`)
+### AI Generation Service
+
+**File**: `src/lib/ai/course-generator.ts`
+
+**Function**: `generateCourse()`
+**Parameters**:
 ```typescript
 {
-  "high-level": string[],
-  memorize: {
-    fields: string[],
-    items: string[]
+  content: string,        // Learning material or topic
+  preferences: {
+    depth: "overview" | "standard" | "comprehensive",
+    timeAvailable: "hours" | "days" | "weeks",
+    priorKnowledge?: string
+  },
+  courseName: string
+}
+```
+
+**Process** (lines 12-31):
+1. Builds prompt via `getCourseGenerationPrompt(content, preferences, courseName)`
+2. Calls `generateObject()` from Vercel AI SDK:
+   - Model: `openai("gpt-4.1")` - Advanced reasoning model
+   - Schema: `CourseJSONSchema` - Zod schema for structured output
+   - Prompt: Complete instructions with content, preferences, requirements
+3. Returns validated `CourseJSON` object
+4. Throws error with user-friendly message if generation fails
+
+**Function**: `estimateCourseHours()`
+**Purpose**: Calculate total course duration from lesson estimates
+**Process** (lines 33-42):
+- Iterates through all modules
+- Sums `estimatedMinutes` from all lessons
+- Converts to hours and rounds to 1 decimal place
+- Returns total as number (e.g., 8.5)
+
+### Prompt Engineering
+
+**File**: `src/ai/prompts/course-generator.ts`
+
+**Function**: `getCourseGenerationPrompt()`
+
+**Depth Instructions** (lines 8-12):
+- **overview**: High-level, concise, conceptual focus
+- **standard**: Comprehensive with examples and practice, balanced depth
+- **comprehensive**: In-depth with advanced topics and extensive practice
+
+**Time Instructions** (lines 14-18):
+- **hours**: 2-4h total, essential concepts only
+- **days**: 8-12h total, good depth and practice
+- **weeks**: 20+ hours, advanced topics, extensive practice
+
+**Prompt Structure** (lines 20-55):
+1. Role definition: "expert course designer"
+2. Context: Course name and content to teach
+3. Learning preferences with depth/time guidance
+4. Optional prior knowledge context
+5. Structured requirements:
+   - Minimum 3 modules with 2-10 lessons each
+   - Lesson requirements: content, concepts list, exercises, time estimate
+   - Module requirements: progressive building, titles, descriptions, prerequisites
+   - Exercise requirements: understanding tests, evaluation criteria, appropriate complexity
+   - Course requirements: match depth/time, engaging tone, practical focus
+6. Output instruction: Complete structured course for conversation-based AI tutoring
+
+**Key Characteristics**:
+- Conversational, engaging tone
+- Practical understanding over pure theory
+- Interactive exercises designed for AI tutor evaluation
+- Progressive difficulty across modules
+- Realistic time estimates per lesson
+
+### Type System
+
+**File**: `src/types/course.ts`
+
+**Core Schemas**:
+
+**Exercise** (lines 5-11):
+```typescript
+{
+  id: string,
+  type: "question" | "exercise" | "reflection",
+  prompt: string,
+  possibleAnswers?: string[],
+  evaluationCriteria: string
+}
+```
+
+**Lesson** (lines 16-23):
+```typescript
+{
+  id: string,
+  title: string,
+  content: string,                  // Full lesson text
+  concepts: string[],               // Key concepts taught
+  exercises: Exercise[],
+  estimatedMinutes: number
+}
+```
+
+**Module** (lines 28-34):
+```typescript
+{
+  id: string,
+  title: string,
+  description: string,
+  lessons: Lesson[],
+  prerequisites?: string[]
+}
+```
+
+**CourseJSON** (lines 39-48):
+```typescript
+{
+  title: string,
+  description: string,
+  modules: Module[],
+  metadata: {
+    version: string,
+    generatedBy: string,
+    totalEstimatedHours: number
   }
 }
 ```
 
-**Time-Based Scaling**: System adjusts content volume based on available time
-- <15 min: 2-3 topics, 3-5 items (essentials only)
-- 15-60 min: 3-4 topics, 5-8 items (practical focus)
-- 1-6 hours: 5-7 topics, 10-15 items (balanced)
-- 6-12 hours: 8-10 topics, 15-20 items (detailed)
-- 12+ hours: 10-12 topics, 20-30 items (mastery)
-
-Reference: `src/ai/prompts/conceptDetail.ts:6-12`
-
-**Domain Adaptation**: Adjusts memorization vs conceptual balance
-- Science/Medical: -30% topics, +50% memorization
-- CS/Engineering: +30% topics, minimal memorization
-- Philosophy/Theory: Maximize topics, minimal memorization
-
-Reference: `src/ai/prompts/conceptDetail.ts:14-19`
-
-### Key Flows
-
-**Complete Course Generation Flow**:
-```
-analyzeTopic()
-  ↓ [returns appropriateness + questions]
-[User responds to clarifying questions]
-  ↓
-refineTopic()
-  ↓ [returns refined topic string]
-generateCourseStructure()
-  ├─ Phase 1: Base structure (1 API call)
-  └─ Phase 2: Concept details (N parallel calls)
-  ↓ [returns complete Course object]
+**CoursePreferences** (lines 53-57):
+```typescript
+{
+  depth: "overview" | "standard" | "comprehensive",
+  timeAvailable: "hours" | "days" | "weeks",
+  priorKnowledge?: string
+}
 ```
 
-**Concept Detail Generation** (parallel execution):
-```
-For each concept in concepts:
-  generateObject({
-    model: reasoningMini,
-    schema: ConceptDetailSchema,
-    prompt: conceptDetailPrompts.userPrompt(
-      courseName,
-      conceptName,
-      otherConceptNames,
-      timeAvailable,
-      existingUnderstanding
-    )
-  })
+**GenerateCourseRequest** (lines 62-67):
+```typescript
+{
+  name: string,                     // 1-200 chars
+  contentType: "upload" | "url" | "text" | "description",
+  content: string,
+  preferences: CoursePreferences
+}
 ```
 
-Reference: `src/ai/courseService.ts:87-108`
+**Database Types** (lines 72-105):
+- `DbCourse`: Generated Supabase type for courses table
+- `Course`: Application type with properly typed course_data and metadata JSON
+- `DbCourseProgress`: Generated Supabase type for progress tracking
+- `CourseProgress`: Application type with typed session_memory and performance JSON
+
+### Complete Flow Example
+
+```typescript
+// 1. User fills form in CreateCourseWizard
+const formData = {
+  name: "Introduction to React Hooks",
+  contentType: "description",
+  content: "I want to learn React hooks from scratch, focusing on useState and useEffect",
+  preferences: {
+    depth: "standard",
+    timeAvailable: "days",
+    priorKnowledge: "I know JavaScript and basic React components"
+  }
+}
+
+// 2. Client POSTs to API
+const response = await fetch("/api/courses/generate", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(formData)
+})
+
+// 3. API validates and generates
+const validationResult = GenerateCourseRequestSchema.safeParse(body)
+const courseData = await generateCourse({
+  content: validationResult.data.content,
+  preferences: validationResult.data.preferences,
+  courseName: validationResult.data.name
+})
+
+// 4. AI returns structured course
+{
+  title: "Introduction to React Hooks",
+  description: "Learn React hooks from fundamentals to practical applications",
+  modules: [
+    {
+      id: "1",
+      title: "Hook Fundamentals",
+      description: "Understanding the basics of React hooks",
+      lessons: [
+        {
+          id: "1-1",
+          title: "What are Hooks?",
+          content: "React hooks are functions that let you...",
+          concepts: ["hooks overview", "rules of hooks"],
+          exercises: [{
+            id: "ex-1",
+            type: "question",
+            prompt: "Why can't we call hooks inside conditionals?",
+            evaluationCriteria: "Should mention consistent hook call order"
+          }],
+          estimatedMinutes: 15
+        }
+      ]
+    }
+  ],
+  metadata: {
+    version: "1.0",
+    generatedBy: "gpt-4.1",
+    totalEstimatedHours: 10.5
+  }
+}
+
+// 5. API saves to database
+await supabase.from("courses").insert({
+  user_id: user.id,
+  name: "Introduction to React Hooks",
+  description: courseData.description,
+  directory_path: "/",
+  course_data: courseData,
+  metadata: {
+    source_type: "description",
+    sources: ["I want to learn React hooks..."],
+    depth: "standard",
+    estimated_hours: 10.5,
+    generated_at: "2025-10-09T16:30:00Z"
+  }
+})
+
+// 6. Client redirects to learning interface
+router.push(`/learn/${course.id}`)
+```
 
 ## Configuration
 
-**AI Models** (via `@/config/models`):
-- `models.fast` - Topic analysis and refinement
-- `models.reasoningHigh` - Base course structure (with medium reasoning effort)
-- `models.reasoningMini` - Parallel concept detail generation
+**Environment Variables**:
+- `OPENAI_API_KEY` - Required for AI course generation via OpenAI GPT-4.1
+- `NEXT_PUBLIC_SUPABASE_URL` - Supabase project URL for database operations
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY` - Supabase anonymous key for authenticated requests
 
-**Provider Options**:
-- OpenAI reasoning effort: "medium" for course structure generation
+**AI Model Configuration**:
+- Model: `openai("gpt-4.1")` - OpenAI's latest reasoning model
+- SDK: Vercel AI SDK (`generateObject` from `ai` package)
+- Schema Validation: Zod schemas ensure type-safe structured output
 
-Reference: `src/ai/courseService.ts:73-76`
+**Content Limits**:
+- Course name: 1-200 characters
+- Text content: Up to 100,000 characters (displayed in UI)
+- No explicit URL content size limit
 
 ## Usage Example
 
+**Creating a course from text content**:
 ```typescript
-import { AIService } from '@/ai';
-
-const aiService = new AIService();
-
-// Step 1: Analyze topic
-const analysis = await aiService.analyzeTopic(
-  "machine learning",
-  "30min",
-  "Some - I know the basics"
-);
-
-if (!analysis.is_appropriate) {
-  // Show clarifying questions to user
-  console.log(analysis.clarifying_questions);
+// User provides learning material
+const courseRequest = {
+  name: "TypeScript Generics Deep Dive",
+  contentType: "text",
+  content: `
+    Generic types in TypeScript allow you to write reusable code...
+    [paste entire article or documentation]
+  `,
+  preferences: {
+    depth: "comprehensive",
+    timeAvailable: "weeks",
+    priorKnowledge: "I'm familiar with TypeScript basics"
+  }
 }
 
-// Step 2: Refine topic based on user response
-const refinedTopic = await aiService.refineTopic(
-  "machine learning",
-  "I want to understand neural networks",
-  "30min"
-);
+// POST to API endpoint
+const response = await fetch("/api/courses/generate", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(courseRequest)
+})
 
-// Step 3: Generate complete course
-const course = await aiService.generateCourseStructure(
-  refinedTopic,
-  null, // or documentContent string
-  "30min",
-  "Some - I know the basics",
-  "Understand neural network fundamentals"
-);
+const { data } = await response.json()
+// Returns: { courseId, course, estimatedHours }
+```
 
-// Course structure ready with:
-// - course.name
-// - course.backgroundKnowledge (prerequisites to teach)
-// - course.concepts (array with high-level topics + memorization structure)
-// - course["drawing-connections"] (scenarios for synthesis)
+**Creating a course from topic description**:
+```typescript
+const courseRequest = {
+  name: "Machine Learning Fundamentals",
+  contentType: "description",
+  content: "Teach me supervised learning algorithms including linear regression, decision trees, and neural networks",
+  preferences: {
+    depth: "standard",
+    timeAvailable: "days",
+    priorKnowledge: "I have a statistics background"
+  }
+}
+```
+
+**Using the wizard component**:
+```typescript
+import { CreateCourseWizard } from "@/components/courses/create-course-wizard"
+
+function Dashboard() {
+  const [wizardOpen, setWizardOpen] = useState(false)
+
+  return (
+    <>
+      <button onClick={() => setWizardOpen(true)}>
+        Create New Course
+      </button>
+
+      <CreateCourseWizard
+        open={wizardOpen}
+        onOpenChange={setWizardOpen}
+      />
+    </>
+  )
+}
 ```
 
 ## Testing
 
-**Manual test**:
-1. Call `analyzeTopic()` with broad topic like "wine" and 15min time
-2. Verify system suggests narrowing (e.g., to sweetness levels)
-3. Provide clarification response
-4. Call `refineTopic()` and verify focused topic string
-5. Call `generateCourseStructure()` with refined topic
-6. Verify course has appropriate number of concepts for time (1-2 for 15min)
-7. Verify concepts have domain-specific fields (not generic "Definition")
-8. Verify background knowledge appropriate for user level
+**Manual test flow**:
+1. Open application and trigger CreateCourseWizard dialog
+2. Enter course name: "React State Management"
+3. Select content type: "Topic"
+4. Enter topic: "Learn Redux and Context API for state management"
+5. Set preferences: depth=standard, time=days, prior="I know React basics"
+6. Click "Generate Course"
+7. Observe progress indicator during generation
+8. Verify success state and automatic redirect to course page
 
 **Expected behavior**:
-- Topic analysis completes in <2 seconds with fast model
-- Refined topic is specific and time-appropriate
-- Course generation completes in 10-20 seconds (parallel concept generation)
-- Concepts scaled correctly to available time
-- Field headers are domain-specific (e.g., "Residual Sugar (g/L)" not "Definition")
-- Background knowledge empty for expert users, populated for beginners
+- Form validation prevents submission with missing required fields
+- Course name must be 1-200 characters
+- Content field required and appropriate for selected type
+- API returns 401 if user not authenticated
+- Generation takes 5-15 seconds depending on content complexity
+- Progress record created with initial module=0, lesson=0
+- User redirected to `/learn/[courseId]` on success
+- Toast notification shows success message
+- Errors display user-friendly messages via toast
+
+**Validation checks**:
+- Course saved to database with correct user_id
+- course_data JSONB contains valid CourseJSON structure
+- metadata includes source_type, estimated_hours, timestamp
+- course_progress record exists with matching course_id and user_id
+- Estimated hours calculation matches sum of lesson minutes
+
+**Edge cases**:
+- Very short content (< 100 chars) should still generate valid course
+- URLs should be validated as proper URLs
+- Prior knowledge is optional and doesn't break generation
+- Dialog cannot be closed during generation step
+- Failed API calls reset wizard to input step with error toast
 
 ## Related Documentation
-- Types: `src/types/course.ts` - Course and Concept interfaces
-- Prompts: `src/ai/prompts/` - All system prompts for course generation
-- Architecture: `.docs/prd.md` - Learning phases and system design
+- Architecture: `.docs/prd.md` - Full product requirements and learning system design
+- API: `src/app/api/courses/generate/route.ts` - Complete endpoint implementation
+- Types: `src/types/course.ts` - All course-related schemas and interfaces
+- Interactive Learning: `.docs/features/ai-interactive-learning.doc.md` - How generated courses are consumed
+- Database: `src/types/database.types.ts` - Generated Supabase schema types

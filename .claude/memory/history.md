@@ -1,7 +1,57 @@
 ---
 created: 2025-10-09T22:16:40.064Z
-last_updated: 2025-10-09T23:37:50.593Z
+last_updated: 2025-10-09T23:59:36.232Z
 ---
+## 2025-10-09: planned course builder implementation with GPT-4.5 and structured output
+
+- reviewed existing AI prompt architecture in src/ai/prompts/
+  - analyzed course-generator.ts with basic course generation and tutor prompts
+  - examined course.ts with time-limited curriculum design system
+  - identified need to consolidate and upgrade to GPT-4.5 with structured schema output
+- defined course builder requirements based on PRD
+  - course generation via Vercel AI SDK generateObject with CourseJSON schema
+  - support for PDF upload, text input, URL extraction, and topic description
+  - adaptive depth (overview/standard/comprehensive) and time constraints (hours/days/weeks)
+  - minimum 3 modules with 2-10 lessons each, interactive exercises per lesson
+- planned implementation approach
+  - create Zod schema for CourseJSON structure matching PRD specifications
+  - build API endpoint POST /api/courses/generate using Vercel AI SDK
+  - integrate GPT-4.5 (gpt-5) model with structured output tool
+  - implement content processing layer for multiple input types
+  - add preference-based prompt engineering for depth and time adaptation
+
+## 2025-10-09: clarified remote-only Supabase usage in documentation
+
+- verified CLAUDE.md already contains clear instructions about remote-only Supabase instance
+  - explicitly states to NOT use local Supabase or supabase start/stop commands
+  - specifies all operations should be through web dashboard or CLI connected to remote instance
+
+## 2025-10-09: created comprehensive AI learning system documentation
+
+- created feature documentation for AI course generation at .docs/features/ai-course-generation.doc.md
+  - documented topic analysis flow: analyzeTopic() validates appropriateness and generates clarifying questions
+  - documented topic refinement: refineTopic() produces optimized topic based on user responses
+  - documented two-phase course generation: base structure via reasoning-high model + parallel concept expansion via reasoning-mini
+  - included implementation details: Vercel AI SDK generateObject with Zod schemas, model selection strategy (fast/reasoningHigh/reasoningMini/standard)
+  - documented key flows: topic → analysis → refinement → course structure → parallel concept details
+  - added usage examples with practical code demonstrating complete course generation pipeline
+- created feature documentation for interactive learning at .docs/features/ai-interactive-learning.doc.md
+  - documented four learning phases: high-level understanding, concept deep-dive, memorization, connection synthesis
+  - detailed conversation history management: sliding window (last 10 for generation, last 6 for evaluation)
+  - explained comprehension tracking approaches: tool-based scoring for multi-topic answers, structured object scoring for focused evaluation
+  - documented adaptive interventions: elaboration questions for struggling items, connection questions linking mastered → struggling items, high-level recall for synthesis
+  - included response length guidance pattern embedded in all questions
+  - documented user level adaptation across beginner/intermediate/advanced levels
+- created architecture documentation at .docs/architecture/ai-learning-system.doc.md
+  - documented system overview: AI-powered adaptive learning transforming content into personalized courses
+  - detailed service layer architecture: AIService facade delegating to CourseService, GenerationService, EvaluationService
+  - explained data flow patterns across all four learning phases with complete flow diagrams
+  - documented Vercel AI SDK integration: generateObject for structured output, generateText for natural responses, tool for function calling
+  - detailed model stratification strategy: gpt-5 for course structure, gpt-5-mini for concept details, gpt-4.1 for teaching, gpt-4.1-mini for quick evaluation
+  - documented seven key design decisions with rationale and trade-offs: facade pattern, service separation, centralized prompts, Zod schemas, function calling, conversation windowing, model stratification
+  - included performance considerations: parallel concept enrichment, conversation history pruning, latency targets (< 30s course, < 3s question, < 2s evaluation)
+  - documented critical implementation details: two-phase course generation, adaptive learning mechanics, comprehension scoring via function calling
+
 ## 2025-10-09: completed comprehensive PRD for LearnFast adaptive learning platform
 
 - drafted complete product requirements document (.docs/prd.md) with 913 lines
