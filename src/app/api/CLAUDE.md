@@ -31,11 +31,12 @@ NEXT_PUBLIC_DISABLE_AUTH=true
 - `GET /api/courses/[courseId]/progress` - Get learning progress ([progress/route.ts](./courses/[courseId]/progress/route.ts))
 - `PATCH /api/courses/[courseId]/progress` - Update progress ([progress/route.ts](./courses/[courseId]/progress/route.ts))
 
-### Learning (Most Complex)
+### Learning (Split Endpoints)
 
-- `POST /api/courses/[courseId]/learn` - Main learning endpoint ([learn/route.ts](./courses/[courseId]/learn/route.ts))
-  - `action: "get-question"` → Returns next question
-  - `action: "submit-answer"` → Evaluates answer, saves progress, returns streaming feedback
+- `GET /api/courses/[courseId]/learn/question` - Get next question ([question/route.ts](./courses/[courseId]/learn/question/route.ts))
+- `POST /api/courses/[courseId]/learn/answer` - Submit answer with streaming feedback ([answer/route.ts](./courses/[courseId]/learn/answer/route.ts))
+
+**Migration Note**: Replaces monolithic `POST /learn` endpoint with action-based routing. Old endpoint has been removed.
 
 ## Key Schemas
 
@@ -88,36 +89,217 @@ Set `NEXT_PUBLIC_DISABLE_AUTH=true` to use dev user ID: `00000000-0000-0000-0000
 
 ## Learning System Flow
 
-### Get Question
+### Get Question Endpoint
 ```
-Client → POST /learn {action: "get-question"}
+Client → GET /api/courses/[courseId]/learn/question
          ↓
-   selectNextQuestion()  [@/lib/learning/question-selector.ts]
+   1. Authenticate user (dev bypass or Supabase)
          ↓
-   Returns question based on:
-   - Current phase
-   - Concept progress
-   - SM-2 spaced repetition
+   2. Load course data + validate CourseJSONSchema
+         ↓
+   3. Load course_progress
+         ↓
+   4. selectNextQuestion()  [@/lib/learning/question-selector.ts]
+      - Current phase determines algorithm
+      - Concept progress (mastered topics)
+      - SM-2 spaced repetition (flashcards)
+         ↓
+   Returns JSON:
+   {
+     phase: "concept-learning",
+     concept: "Variables",
+     question: "What is a variable?",
+     questionType: "concept",
+     targetItem: null
+   }
 ```
 
-### Submit Answer (Streaming)
+### Submit Answer Endpoint (Streaming SSE)
 ```
-Client → POST /learn {action: "submit-answer", ...}
+Client → POST /api/courses/[courseId]/learn/answer
+         { userAnswer, questionData, phase, concept }
          ↓
-   1. evaluateAnswer() - AI comprehension score  [@/lib/learning/comprehension-evaluator.ts]
+   1. Authenticate + load course data + progress
          ↓
-   2. autoSaveProgress() - Update concepts_progress  [@/lib/learning/progress-tracker.ts]
+   2. Extract conversation history from session_memory
          ↓
-   3. recordFlashcardAttempt() - SM-2 scheduling  [@/lib/learning/sm2-scheduler.ts]
+   ==== PHASE 1: Start parallel AI calls ====
+   3. evaluateAnswerParallel()  [@/lib/learning/parallel-evaluator.ts]
+      - Starts two parallel AI calls:
+        a) Feedback text stream (gpt-4.1-mini)
+        b) Comprehension score (gpt-4.1)
          ↓
-   4. checkPhaseTransition() - Progress to next phase?  [@/lib/learning/phase-manager.ts]
+   ==== PHASE 2-3: Stream feedback & score independently ====
+   4. Stream feedback text as available
+      → SSE: data: {"type":"text-delta","content":"..."}
          ↓
-   5. selectNextQuestion() - Get next question
+   5. Send score when ready (in parallel with text)
+      → SSE: data: {"type":"score","score":0.85}
          ↓
-   Stream response as SSE:
-   - text-delta chunks (feedback)
-   - metadata (score, nextQuestion, phase transition)
-   - [DONE]
+   ==== PHASE 4: Database operations (after both AI calls) ====
+   6. autoSaveProgress()  [@/lib/learning/progress-tracker.ts]
+      - Update concepts_progress
+      - Update session_memory (conversation history)
+         ↓
+   7. recordFlashcardAttempt()  [@/lib/learning/sm2-scheduler.ts]
+      - SM-2 scheduling (if flashcard question)
+         ↓
+   8. checkPhaseTransition()  [@/lib/learning/phase-manager.ts]
+      - Check if ready for next phase
+      - Update current_phase if transitioning
+         ↓
+   ==== PHASE 5: Generate follow-up question (new AI call) ====
+   9. followUpQuestionPrompts()  [@/ai/prompts/followUpQuestion.ts]
+      - Phase-specific prompt selection
+      - Stream question generation
+      → SSE: data: {"type":"question-delta","content":"..."}
+         ↓
+   ==== PHASE 6: Send completion metadata ====
+   10. Send metadata event
+       → SSE: data: {"type":"metadata","transitioned":false,"newPhase":null}
+         ↓
+   11. Send done signal
+       → SSE: data: [DONE]
+```
+
+### SSE Event Types
+
+**text-delta**: Feedback text chunks
+```json
+{"type":"text-delta","content":"Great answer! "}
+```
+
+**score**: Comprehension score (0-1)
+```json
+{"type":"score","score":0.85}
+```
+
+**question-delta**: Follow-up question chunks
+```json
+{"type":"question-delta","content":"What is "}
+```
+
+**metadata**: Completion data
+```json
+{
+  "type":"metadata",
+  "transitioned":false,
+  "newPhase":null,
+  "transitionReason":null,
+  "error":null
+}
+```
+
+**[DONE]**: Stream completion signal
+```
+data: [DONE]
+```
+
+## Usage Examples
+
+### Get Next Question
+
+```bash
+curl http://localhost:3000/api/courses/[courseId]/learn/question
+```
+
+**Response**:
+```json
+{
+  "phase": "concept-learning",
+  "concept": "Variables",
+  "question": "What is a variable in JavaScript?",
+  "questionType": "concept",
+  "targetItem": null
+}
+```
+
+### Submit Answer (SSE Stream)
+
+```bash
+curl -X POST http://localhost:3000/api/courses/[courseId]/learn/answer \
+  -H "Content-Type: application/json" \
+  -d '{
+    "userAnswer": "A variable is a container for storing data values",
+    "questionData": {
+      "question": "What is a variable in JavaScript?",
+      "questionType": "concept",
+      "targetItem": null
+    },
+    "phase": "concept-learning",
+    "concept": "Variables"
+  }'
+```
+
+**Response Stream**:
+```
+data: {"type":"text-delta","content":"Great "}
+data: {"type":"text-delta","content":"answer! "}
+data: {"type":"text-delta","content":"You've "}
+data: {"type":"text-delta","content":"correctly "}
+data: {"type":"score","score":0.85}
+data: {"type":"text-delta","content":"identified "}
+data: {"type":"question-delta","content":"Let's "}
+data: {"type":"question-delta","content":"explore "}
+data: {"type":"question-delta","content":"further. "}
+data: {"type":"question-delta","content":"How "}
+data: {"type":"metadata","transitioned":false,"newPhase":null,"transitionReason":null}
+data: [DONE]
+```
+
+### Client-Side SSE Handling
+
+```typescript
+const response = await fetch(`/api/courses/${courseId}/learn/answer`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    userAnswer,
+    questionData,
+    phase,
+    concept,
+  }),
+});
+
+const reader = response.body!.getReader();
+const decoder = new TextDecoder();
+
+let feedbackText = '';
+let questionText = '';
+let score = 0;
+let metadata = null;
+
+while (true) {
+  const { done, value } = await reader.read();
+  if (done) break;
+
+  const chunk = decoder.decode(value);
+  const lines = chunk.split('\n');
+
+  for (const line of lines) {
+    if (line.startsWith('data: ')) {
+      const data = line.slice(6);
+      if (data === '[DONE]') break;
+
+      const event = JSON.parse(data);
+
+      switch (event.type) {
+        case 'text-delta':
+          feedbackText += event.content;
+          break;
+        case 'score':
+          score = event.score;
+          break;
+        case 'question-delta':
+          questionText += event.content;
+          break;
+        case 'metadata':
+          metadata = event;
+          break;
+      }
+    }
+  }
+}
 ```
 
 ## Common Mistakes (Lessons Learned)
@@ -141,10 +323,18 @@ Learning endpoints need:
 3. Matching user_id (dev user or real user)
 
 ### ❌ Not Handling SSE Stream
-Submit-answer returns SSE stream, not JSON. Must parse `data:` events.
+Answer endpoint returns SSE stream, not JSON. Must parse `data:` events with proper SSE parsing.
 
 ### ❌ Missing questionData
-Submit-answer requires the full `questionData` object from get-question response.
+Answer endpoint requires the full `questionData` object from question endpoint response.
+
+### ❌ Using Old Endpoint
+The monolithic `POST /learn` with `action` parameter has been removed. Use separate endpoints:
+- `GET /learn/question` for questions
+- `POST /learn/answer` for answers
+
+### ❌ Not Waiting for Score
+Score event arrives independently from text stream. Client must handle both event types in parallel.
 
 ## Related Documentation
 

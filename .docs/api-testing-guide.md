@@ -131,15 +131,10 @@ Content-Type: application/json
 
 **Note**: API uses camelCase, but database stores as snake_case. The endpoint handles conversion.
 
-### 6. Learning Endpoint - Get Question
+### 6. Get Next Question
 
 ```bash
-POST /api/courses/{courseId}/learn
-Content-Type: application/json
-
-{
-  "action": "get-question"
-}
+GET /api/courses/{courseId}/learn/question
 ```
 
 **Response**:
@@ -159,14 +154,13 @@ Content-Type: application/json
 - `"elaboration"` - Deeper dive on a specific item
 - `"connection"` - Synthesizing multiple concepts
 
-### 7. Learning Endpoint - Submit Answer (Streaming)
+### 7. Submit Answer (Streaming SSE)
 
 ```bash
-POST /api/courses/{courseId}/learn
+POST /api/courses/{courseId}/learn/answer
 Content-Type: application/json
 
 {
-  "action": "submit-answer",
   "phase": "concept-learning",
   "concept": "Variables",
   "userAnswer": "A variable stores data",
@@ -183,23 +177,36 @@ Content-Type: application/json
 ```
 data: {"type":"text-delta","content":"Great "}
 data: {"type":"text-delta","content":"answer! "}
-data: {"type":"metadata","score":0.85,"nextQuestion":{...},"transitioned":false}
+data: {"type":"score","score":0.85}
+data: {"type":"question-delta","content":"Let's "}
+data: {"type":"question-delta","content":"dive "}
+data: {"type":"metadata","transitioned":false,"newPhase":null,"transitionReason":null}
 data: [DONE]
 ```
 
 **What Happens**:
-1. ✅ Answer evaluated by AI → comprehension score (0-1)
-2. ✅ Progress auto-saved to `concepts_progress`
-3. ✅ If flashcard → SM-2 scheduler updates item progress
-4. ✅ Phase transition checked (concept-learning → flashcard-training → reinforcement)
-5. ✅ Next question generated and returned in metadata
-6. ✅ Response streamed word-by-word to client
+1. ✅ Parallel AI calls started (feedback stream + score)
+2. ✅ Feedback text streamed as `text-delta` events
+3. ✅ Score sent independently as `score` event (0-1)
+4. ✅ Progress auto-saved to `concepts_progress`
+5. ✅ Conversation history saved to `session_memory`
+6. ✅ If flashcard → SM-2 scheduler updates item progress
+7. ✅ Phase transition checked (initialization → high-level → concept-learning → memorization → drawing-connections → complete)
+8. ✅ Follow-up question generated (new AI call) and streamed as `question-delta` events
+9. ✅ Metadata sent with transition info
 
 **Common Mistakes**:
 - ❌ Missing `questionData` → 400 error
 - ❌ Wrong `phase` value → Questions might not match context
 - ❌ Not handling SSE stream → Client won't see feedback
 - ❌ Concept doesn't exist in course → May cause issues
+- ❌ Using old `POST /learn` with `action` parameter → Endpoint removed
+
+**Migration from Old Endpoint**:
+- Old: `POST /learn {"action": "get-question"}`
+- New: `GET /learn/question`
+- Old: `POST /learn {"action": "submit-answer", ...}`
+- New: `POST /learn/answer {...}`
 
 ### 8. Delete Course
 
@@ -222,10 +229,13 @@ Use the included test script:
 2. Uses the first course ID found
 3. Gets course details
 4. Gets progress
-5. Gets a question
-6. Submits an answer (with streaming output)
+5. Gets a question (`GET /learn/question`)
+6. Submits an answer (`POST /learn/answer`) with streaming output
 
-**Important**: You must create a course first (through UI or via generate endpoint).
+**Important**:
+- You must create a course first (through UI or via generate endpoint)
+- Script has been updated to use new split endpoints
+- Old `POST /learn` with `action` parameter is no longer supported
 
 ## Troubleshooting
 
@@ -263,9 +273,12 @@ Use the included test script:
 ## Learning System Architecture
 
 ### Phases
-1. **concept-learning**: Understanding high-level topics
-2. **flashcard-training**: Memorizing specific items/facts
-3. **reinforcement**: Spaced repetition and synthesis
+1. **initialization**: Initial setup and course introduction
+2. **high-level**: Overview of course concepts and structure
+3. **concept-learning**: Deep dive into understanding topics
+4. **memorization**: Flashcard-based learning of specific items
+5. **drawing-connections**: Synthesizing concepts and exploring relationships
+6. **complete**: Course completed
 
 ### Question Selection Algorithm
 See [@/lib/learning/question-selector.ts](../src/lib/learning/question-selector.ts)
