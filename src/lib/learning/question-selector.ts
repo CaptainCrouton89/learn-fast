@@ -5,8 +5,11 @@
  * Based on: .docs/requirements/interactive-learning-requirements.md FR-LF-2, FR-LF-4
  */
 
+import { streamText } from 'ai';
+import { openai } from '@ai-sdk/openai';
 import { CourseJSON, CourseProgress, ConceptProgressTracking } from '@/types/course';
 import { QuestionData, SpecialQuestionTrigger } from './types';
+import { highLevelPrompts, conceptLearningPrompts } from '@/ai/prompts';
 
 /**
  * Select the next question based on current phase and progress
@@ -55,10 +58,38 @@ export async function selectNextQuestion(
  */
 async function generateHighLevelQuestion(
   course: CourseJSON,
-  progress: CourseProgress
+  _progress: CourseProgress
 ): Promise<QuestionData> {
-  // TODO: Implement using highLevelPrompts
-  throw new Error('Not implemented');
+  // Get all high-level topics from all concepts
+  const allTopics = course.concepts.flatMap((c) => c['high-level']);
+
+  // Get user level from progress or default
+  const userLevel = 'Some - I know the basics'; // TODO: Get from user profile
+
+  // Generate question using highLevelPrompts
+  const systemPrompt = highLevelPrompts.questionSystem(
+    course.name,
+    allTopics,
+    userLevel
+  );
+
+  const { textStream } = streamText({
+    model: openai('gpt-4.1'),
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: 'Ask me a high-level question about this topic.' },
+    ],
+  });
+
+  let question = '';
+  for await (const chunk of textStream) {
+    question += chunk;
+  }
+
+  return {
+    question: question.trim(),
+    questionType: 'high-level',
+  };
 }
 
 /**
@@ -69,16 +100,62 @@ async function generateConceptQuestion(
   course: CourseJSON,
   progress: CourseProgress
 ): Promise<QuestionData> {
-  // TODO: Implement using conceptLearningPrompts
-  throw new Error('Not implemented');
+  // Find the concept
+  const concept = course.concepts.find((c) => c.name === conceptName);
+  if (!concept) {
+    throw new Error(`Concept "${conceptName}" not found in course`);
+  }
+
+  const topics = concept['high-level'];
+  const userLevel = 'Some - I know the basics'; // TODO: Get from user profile
+
+  // Get unmastered topics (comprehension < 1.0)
+  const conceptProgress = progress.concepts_progress?.[conceptName];
+  const unmasteredTopics = conceptProgress
+    ? Object.entries(conceptProgress.topicProgress)
+        .filter(([, topicProg]) => topicProg.currentComprehension < 1.0)
+        .map(([topicName]) => topicName)
+    : topics;
+
+  // Generate question using conceptLearningPrompts
+  const systemPrompt = conceptLearningPrompts.questionSystem(
+    conceptName,
+    topics,
+    userLevel
+  );
+
+  const { textStream } = streamText({
+    model: openai('gpt-4.1'),
+    messages: [
+      { role: 'system', content: systemPrompt },
+      {
+        role: 'user',
+        content: `Ask me a question about ${conceptName}. Focus on: ${unmasteredTopics.join(', ')}`,
+      },
+    ],
+  });
+
+  let question = '';
+  for await (const chunk of textStream) {
+    question += chunk;
+  }
+
+  // Determine which topic this question is targeting (use first unmastered)
+  const targetTopic = unmasteredTopics[0] || topics[0];
+
+  return {
+    question: question.trim(),
+    questionType: 'concept',
+    targetTopic,
+  };
 }
 
 /**
  * Generate connection/synthesis scenario
  */
 async function generateConnectionScenario(
-  course: CourseJSON,
-  progress: CourseProgress
+  _course: CourseJSON,
+  _progress: CourseProgress
 ): Promise<QuestionData> {
   // TODO: Implement using connectionPrompts
   throw new Error('Not implemented');
@@ -93,8 +170,8 @@ async function generateConnectionScenario(
  * - Comprehension 0.4-0.8: High-Level (20%)
  */
 export function determineSpecialQuestion(
-  progress: CourseProgress,
-  conceptName: string
+  _progress: CourseProgress,
+  _conceptName: string
 ): SpecialQuestionTrigger {
   // TODO: Implement special question logic
   // Get last comprehension score
@@ -108,9 +185,9 @@ export function determineSpecialQuestion(
  * Generate special question (elaboration, connection, or high-level)
  */
 async function generateSpecialQuestion(
-  trigger: SpecialQuestionTrigger,
-  course: CourseJSON,
-  progress: CourseProgress
+  _trigger: SpecialQuestionTrigger,
+  _course: CourseJSON,
+  _progress: CourseProgress
 ): Promise<QuestionData> {
   // TODO: Implement based on trigger.type
   // - elaboration: Use elaborationPrompts
@@ -126,19 +203,63 @@ function selectFlashcardItem(
   conceptProgress: ConceptProgressTracking,
   conceptName: string
 ): QuestionData {
-  // TODO: Implement SM-2 item selection
-  // 1. Get current global position
-  // 2. Find items with nextDuePosition ≤ currentPosition
-  // 3. Sort by nextDuePosition (most overdue first)
-  // 4. Return first item (or next due if none overdue)
-  throw new Error('Not implemented');
+  const currentPosition = conceptProgress.globalPositionCounter;
+  const itemsProgress = conceptProgress.itemsProgress;
+
+  // Find all items that are due (nextDuePosition ≤ currentPosition)
+  const dueItems = Object.entries(itemsProgress)
+    .filter(([, progress]) => {
+      // Only include items that haven't been mastered yet (successCount < 2)
+      return (
+        progress.nextDuePosition <= currentPosition &&
+        progress.successCount < 2
+      );
+    })
+    .map(([itemName, progress]) => ({
+      itemName,
+      progress,
+      overdueness: currentPosition - progress.nextDuePosition,
+    }))
+    .sort((a, b) => b.overdueness - a.overdueness); // Most overdue first
+
+  // If no due items, find the next item that will be due
+  if (dueItems.length === 0) {
+    const nextItems = Object.entries(itemsProgress)
+      .filter(([, progress]) => progress.successCount < 2)
+      .map(([itemName, progress]) => ({
+        itemName,
+        progress,
+      }))
+      .sort((a, b) => a.progress.nextDuePosition - b.progress.nextDuePosition);
+
+    if (nextItems.length === 0) {
+      throw new Error(`All items mastered in concept "${conceptName}"`);
+    }
+
+    const nextItem = nextItems[0];
+    return {
+      question: `What can you tell me about ${nextItem.itemName}?`,
+      questionType: 'flashcard',
+      targetItem: nextItem.itemName,
+      fields: [], // Will be filled by prompt system
+    };
+  }
+
+  // Return most overdue item
+  const selectedItem = dueItems[0];
+  return {
+    question: `What can you tell me about ${selectedItem.itemName}?`,
+    questionType: 'flashcard',
+    targetItem: selectedItem.itemName,
+    fields: [], // Will be filled by prompt system
+  };
 }
 
 /**
  * Get items that are struggling (avg comprehension ≤ 0.4)
  */
 function getStrugglingItems(
-  conceptProgress: ConceptProgressTracking
+  _conceptProgress: ConceptProgressTracking
 ): Array<{ item: string; avgComprehension: number }> {
   // TODO: Implement
   throw new Error('Not implemented');

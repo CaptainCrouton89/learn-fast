@@ -5,7 +5,9 @@
  * Based on: .docs/requirements/interactive-learning-requirements.md FR-PR-1, FR-PR-2
  */
 
-import { CourseProgress, ConceptAttempt } from '@/types/course';
+import { createClient } from '@/utils/supabase/server';
+import { CourseProgress, ConceptAttempt, FlashcardAttempt, ConceptProgressTracking } from '@/types/course';
+import type { Json } from '@/types/database.types';
 
 /**
  * Auto-save progress after each interaction
@@ -18,34 +20,144 @@ import { CourseProgress, ConceptAttempt } from '@/types/course';
  * - Timestamps (last_accessed_at)
  */
 export async function autoSaveProgress(params: {
+  userId: string;
   courseId: string;
+  phase: string;
+  conceptName: string | null;
   comprehension: number;
   targetTopic?: string;
   targetItem?: string;
   userAnswer: string;
   aiResponse: string;
+  questionType: string;
 }): Promise<void> {
-  // TODO: Implement
+  const supabase = await createClient();
+
+  const {
+    userId,
+    courseId,
+    phase,
+    conceptName,
+    comprehension,
+    targetTopic,
+    targetItem,
+    userAnswer,
+    aiResponse,
+    questionType,
+  } = params;
+
   // 1. Load current progress from database
+  const { data: progress, error: progressError } = await supabase
+    .from('course_progress')
+    .select('*')
+    .eq('course_id', courseId)
+    .eq('user_id', userId)
+    .single();
+
+  if (progressError || !progress) {
+    throw new Error('Progress not found');
+  }
+
+  // Cast to typed progress
+  const typedProgress = progress as unknown as CourseProgress;
+
   // 2. Update concepts_progress based on phase
-  //    - concept-learning: updateTopicProgress
-  //    - memorization: recordFlashcardAttempt (already handled by sm2-scheduler)
+  const conceptsProgress = typedProgress.concepts_progress || {};
+
+  if (!conceptsProgress[conceptName!]) {
+    // Initialize concept progress if it doesn't exist
+    conceptsProgress[conceptName!] = {
+      conceptName: conceptName!,
+      itemsProgress: {},
+      topicProgress: {},
+      specialQuestionsAsked: [],
+      globalPositionCounter: 0,
+    };
+  }
+
+  const conceptProgress = conceptsProgress[conceptName!];
+
+  // Update based on question type
+  if (questionType === 'concept' && targetTopic) {
+    // Update topic progress
+    updateTopicProgress(conceptProgress, targetTopic, {
+      question: userAnswer,
+      userAnswer,
+      aiResponse: {
+        comprehension,
+        response: aiResponse,
+        targetTopic,
+      },
+      timestamp: new Date(),
+    });
+  }
+
   // 3. Update performance metrics
-  // 4. Update session_memory
+  const performanceMetrics = typedProgress.performance || {
+    comprehension_scores: [],
+    flashcard_accuracy: 0,
+    time_spent: 0,
+  };
+
+  performanceMetrics.comprehension_scores.push(comprehension);
+  performanceMetrics.flashcard_accuracy = calculateAccuracy(
+    performanceMetrics.comprehension_scores
+  );
+
+  // 4. Update session_memory (keep last 20 messages)
+  const sessionMemory = typedProgress.session_memory || { messages: [], context: null };
+  sessionMemory.messages.push(
+    { role: 'assistant', content: userAnswer },
+    { role: 'user', content: aiResponse }
+  );
+
+  // Keep only last 20 messages
+  if (sessionMemory.messages.length > 20) {
+    sessionMemory.messages = sessionMemory.messages.slice(-20);
+  }
+
   // 5. Save to database
-  throw new Error('Not implemented');
+  const { error: updateError } = await supabase
+    .from('course_progress')
+    .update({
+      concepts_progress: conceptsProgress as unknown as Json,
+      performance: performanceMetrics as unknown as Json,
+      session_memory: sessionMemory as unknown as Json,
+      last_accessed_at: new Date().toISOString(),
+    })
+    .eq('course_id', courseId)
+    .eq('user_id', userId);
+
+  if (updateError) {
+    throw new Error(`Failed to save progress: ${updateError.message}`);
+  }
 }
 
 /**
  * Update topic progress for concept-learning phase
  */
 function updateTopicProgress(
-  conceptProgress: any,
+  conceptProgress: ConceptProgressTracking,
   targetTopic: string,
   attempt: ConceptAttempt
 ): void {
-  // TODO: Implement
-  throw new Error('Not implemented');
+  if (!conceptProgress.topicProgress[targetTopic]) {
+    conceptProgress.topicProgress[targetTopic] = {
+      topicName: targetTopic,
+      currentComprehension: 0,
+      attempts: [],
+    };
+  }
+
+  const topicProgress = conceptProgress.topicProgress[targetTopic];
+  topicProgress.attempts.push(attempt);
+
+  // Update current comprehension (use exponential moving average)
+  // New score has 30% weight, previous has 70%
+  const alpha = 0.3;
+  topicProgress.currentComprehension =
+    alpha * attempt.aiResponse.comprehension +
+    (1 - alpha) * topicProgress.currentComprehension;
 }
 
 /**
@@ -53,39 +165,53 @@ function updateTopicProgress(
  */
 function calculateAccuracy(scores: number[]): number {
   if (scores.length === 0) return 0;
-  const successCount = scores.filter(s => s >= 0.8).length;
+  const successCount = scores.filter((s) => s >= 0.8).length;
   return (successCount / scores.length) * 100;
 }
 
 /**
  * Calculate concept mastery percentage (0-100%)
  */
-export function calculateConceptMastery(conceptProgress: any): number {
-  // TODO: Implement
-  // Average of:
-  // - Topic comprehension scores
-  // - Item success rates (successCount >= 2 ? 1.0 : successCount / 2)
-  throw new Error('Not implemented');
+export function calculateConceptMastery(
+  conceptProgress: ConceptProgressTracking
+): number {
+  const topicScores = Object.values(conceptProgress.topicProgress).map(
+    (tp) => tp.currentComprehension
+  );
+
+  const itemScores = Object.values(conceptProgress.itemsProgress).map((ip) =>
+    ip.successCount >= 2 ? 1.0 : ip.successCount / 2
+  );
+
+  const allScores = [...topicScores, ...itemScores];
+  if (allScores.length === 0) return 0;
+
+  const average = allScores.reduce((sum, score) => sum + score, 0) / allScores.length;
+  return Math.round(average * 100);
 }
 
 /**
  * Count flashcards that are due for review
  */
-export function countDueFlashcards(conceptProgress: any): number {
-  // TODO: Implement
-  // Count items where:
-  // - nextDuePosition <= globalPositionCounter
-  // - successCount < 2
-  throw new Error('Not implemented');
+export function countDueFlashcards(
+  conceptProgress: ConceptProgressTracking
+): number {
+  const currentPosition = conceptProgress.globalPositionCounter;
+  return Object.values(conceptProgress.itemsProgress).filter(
+    (ip) => ip.nextDuePosition <= currentPosition && ip.successCount < 2
+  ).length;
 }
 
 /**
  * Calculate overall course progress (0-100%)
  */
 export function calculateOverallProgress(
-  conceptsProgress: Record<string, any>,
+  conceptsProgress: Record<string, ConceptProgressTracking>,
   totalConcepts: number
 ): number {
-  // TODO: Implement
-  throw new Error('Not implemented');
+  const completedConcepts = Object.values(conceptsProgress).filter(
+    (cp) => calculateConceptMastery(cp) >= 80 // 80% mastery = completed
+  ).length;
+
+  return Math.round((completedConcepts / totalConcepts) * 100);
 }

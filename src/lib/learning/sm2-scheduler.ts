@@ -7,6 +7,7 @@
 
 import { ConceptProgressTracking, ItemProgress, FlashcardAttempt } from '@/types/course';
 import { SM2_CONFIG, SM2Update } from './types';
+import type { Json } from '@/types/database.types';
 
 /**
  * Update SM-2 schedule after flashcard attempt
@@ -140,17 +141,98 @@ export function selectNextFlashcardItem(
  * Record flashcard attempt and update SM-2 schedule
  */
 export async function recordFlashcardAttempt(params: {
+  userId: string;
   courseId: string;
   conceptName: string;
-  item: string;
+  itemName: string;
   userAnswer: string;
   comprehension: number;
+  aiResponse: string;
 }): Promise<void> {
-  // TODO: Implement
+  const { createClient } = await import('@/utils/supabase/server');
+  const supabase = await createClient();
+
+  const { userId, courseId, conceptName, itemName, userAnswer, comprehension, aiResponse } = params;
+
   // 1. Get current progress from database
+  const { data: progress, error: progressError } = await supabase
+    .from('course_progress')
+    .select('*')
+    .eq('course_id', courseId)
+    .eq('user_id', userId)
+    .single();
+
+  if (progressError || !progress) {
+    throw new Error('Progress not found');
+  }
+
+  const conceptsProgress = (progress.concepts_progress || {}) as unknown as Record<string, ConceptProgressTracking>;
+
+  if (!conceptsProgress[conceptName]) {
+    throw new Error(`Concept "${conceptName}" not found in progress`);
+  }
+
+  const conceptProgress = conceptsProgress[conceptName];
+
   // 2. Increment global position counter
-  // 3. Update item's SM-2 schedule using updateSM2Schedule
-  // 4. Record attempt in itemProgress.attempts
-  // 5. Save to database
-  throw new Error('Not implemented');
+  conceptProgress.globalPositionCounter += 1;
+  const currentPosition = conceptProgress.globalPositionCounter;
+
+  // 3. Get or initialize item progress
+  if (!conceptProgress.itemsProgress[itemName]) {
+    conceptProgress.itemsProgress[itemName] = {
+      itemName,
+      attempts: [],
+      successCount: 0,
+      easeFactor: SM2_CONFIG.INITIAL_EASE_FACTOR,
+      interval: 1,
+      lastReviewPosition: 0,
+      nextDuePosition: 1,
+    };
+  }
+
+  const itemProgress = conceptProgress.itemsProgress[itemName];
+
+  // 4. Update SM-2 schedule
+  const sm2Update = updateSM2Schedule(
+    {
+      easeFactor: itemProgress.easeFactor,
+      interval: itemProgress.interval,
+      nextDuePosition: itemProgress.nextDuePosition,
+      successCount: itemProgress.successCount,
+    },
+    comprehension,
+    currentPosition
+  );
+
+  // 5. Record attempt
+  const attempt: FlashcardAttempt = {
+    question: `What do you know about ${itemName}?`,
+    userAnswer,
+    aiResponse: {
+      comprehension,
+      response: aiResponse,
+    },
+    timestamp: new Date(),
+  };
+
+  itemProgress.attempts.push(attempt);
+  itemProgress.easeFactor = sm2Update.easeFactor;
+  itemProgress.interval = sm2Update.interval;
+  itemProgress.nextDuePosition = sm2Update.nextDuePosition;
+  itemProgress.successCount = sm2Update.successCount;
+  itemProgress.lastReviewPosition = currentPosition;
+
+  // 6. Save to database
+  const { error: updateError } = await supabase
+    .from('course_progress')
+    .update({
+      concepts_progress: conceptsProgress as unknown as Json,
+    })
+    .eq('course_id', courseId)
+    .eq('user_id', userId);
+
+  if (updateError) {
+    throw new Error(`Failed to save flashcard progress: ${updateError.message}`);
+  }
 }

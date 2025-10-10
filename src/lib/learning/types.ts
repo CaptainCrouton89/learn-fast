@@ -212,10 +212,13 @@ export interface GetQuestionResponse {
 }
 
 export interface SubmitAnswerResponse {
-  comprehension: number;
+  score: number;
   response: string;
   targetTopic?: string;
+  keyInsights?: string[];
+  relatedConcepts?: string[];
   transitioned: boolean;
   newPhase?: string;
   transitionReason?: string;
+  nextQuestion: QuestionData | null;
 }

@@ -9,6 +9,7 @@ import { generateObject } from 'ai';
 import { openai } from '@ai-sdk/openai';
 import { z } from 'zod';
 import { EvaluationData } from './types';
+import { highLevelPrompts, conceptLearningPrompts, flashcardPrompts } from '@/ai/prompts';
 
 // Evaluation schema for structured AI response
 const EvaluationSchema = z.object({
@@ -31,13 +32,15 @@ export async function evaluateAnswer(params: {
   question: string;
   userAnswer: string;
   phase: string;
+  courseName: string;
   conceptName?: string;
   topics?: string[];
+  fields?: string[]; // For flashcard evaluation
 }): Promise<EvaluationData> {
-  const { question, userAnswer, phase, conceptName, topics } = params;
+  const { question, userAnswer, phase, courseName, conceptName, topics, fields } = params;
 
   // Select appropriate evaluation prompt
-  const systemPrompt = getEvaluationPrompt(phase, conceptName, topics);
+  const systemPrompt = getEvaluationPrompt(phase, courseName, conceptName, topics, fields);
 
   const { object } = await generateObject({
     model: openai('gpt-4.1'),
@@ -61,32 +64,48 @@ export async function evaluateAnswer(params: {
  */
 function getEvaluationPrompt(
   phase: string,
+  courseName: string,
   conceptName?: string,
-  topics?: string[]
+  topics?: string[],
+  fields?: string[]
 ): string {
-  // TODO: Import and use actual prompts
-  // switch (phase) {
-  //   case 'high-level':
-  //     return highLevelPrompts.evaluationSystem(courseName, topics, userLevel);
-  //   case 'concept-learning':
-  //     return conceptLearningPrompts.evaluationSystem(conceptName, topics, [], userLevel);
-  //   case 'memorization':
-  //     return flashcardPrompts.evaluationSystem(conceptName, fields, userLevel);
-  //   case 'drawing-connections':
-  //     return connectionPrompts.evaluationSystem(courseName, userLevel);
-  //   default:
-  //     throw new Error(`Unknown phase: ${phase}`);
-  // }
+  const userLevel = 'Some - I know the basics'; // TODO: Get from user profile
 
-  // Temporary placeholder
-  return `You are an AI tutor evaluating a student's answer.
+  switch (phase) {
+    case 'high-level':
+      return highLevelPrompts.evaluationSystem(
+        courseName,
+        topics || [],
+        userLevel
+      );
 
-  Return a comprehension score from 0-1 where:
-  - 0.0-0.2: No understanding
-  - 0.2-0.4: Minimal grasp
-  - 0.4-0.6: Partial understanding
-  - 0.6-0.8: Good understanding
-  - 0.8-1.0: Strong mastery
+    case 'concept-learning':
+      return conceptLearningPrompts.evaluationSystem(
+        conceptName || 'Unknown Concept',
+        topics || [],
+        undefined, // unmasteredTopics - will be calculated if needed
+        userLevel
+      );
 
-  Also provide constructive feedback in the response field.`;
+    case 'memorization':
+      return flashcardPrompts.evaluationSystem(
+        conceptName || 'Unknown Concept',
+        fields || [],
+        userLevel
+      );
+
+    case 'drawing-connections':
+      // TODO: Import and use connectionPrompts when available
+      return `You are an AI tutor evaluating a student's ability to draw connections between concepts.
+
+      Score comprehension 0-1:
+      - 0.0-0.2: No connections made
+      - 0.2-0.4: Weak connections
+      - 0.4-0.6: Some valid connections
+      - 0.6-0.8: Strong connections
+      - 0.8-1.0: Excellent synthesis`;
+
+    default:
+      throw new Error(`Unknown phase: ${phase}`);
+  }
 }
