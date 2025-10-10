@@ -67,10 +67,10 @@ export function CreateCourseWizard({
     setStep("generating");
     setProgress(0);
 
-    // Simulate progress
+    // Simulate progress (45 seconds to reach 90%)
     const progressInterval = setInterval(() => {
-      setProgress((prev) => Math.min(prev + 10, 90));
-    }, 500);
+      setProgress((prev) => Math.min(prev + 0.4, 90));
+    }, 250);
 
     try {
       const response = await fetch("/api/courses/generate", {
