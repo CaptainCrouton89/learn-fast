@@ -219,7 +219,7 @@ export function ProgressSidebar({
 
   return (
     <div className="h-full flex flex-col">
-      <ScrollArea className="flex-1">
+      <ScrollArea className="flex-1 h-0">
         <div className="space-y-6 p-6">
           {/* Course Header */}
           <div className="space-y-3">

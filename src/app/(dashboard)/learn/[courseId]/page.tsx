@@ -150,7 +150,7 @@ export default function LearnPage({
       {/* Main content */}
       <div className="flex-1 flex overflow-hidden">
         {/* Learning canvas */}
-        <main className="flex-1 overflow-auto">
+        <main className="flex-1 overflow-hidden">
           <LearningCanvas
             courseId={courseId}
             currentPhase={progress.current_phase || "initialization"}
@@ -159,7 +159,7 @@ export default function LearnPage({
         </main>
 
         {/* Desktop sidebar - fixed on right */}
-        <aside className="hidden lg:block w-80 border-l bg-muted/30">
+        <aside className="hidden lg:block w-80 h-full border-l bg-muted/30 overflow-hidden">
           <ProgressSidebar
             course={{
               name: course.name,
