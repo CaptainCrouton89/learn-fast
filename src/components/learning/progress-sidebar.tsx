@@ -6,6 +6,9 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   BookOpen,
@@ -16,25 +19,30 @@ import {
   Clock,
   Flame,
   ChevronRight,
+  SkipForward,
+  AlertTriangle,
 } from "lucide-react";
-import type { ConceptProgressTracking } from "@/types/course";
+import type { ConceptProgressTracking, BackgroundKnowledgeProgress } from "@/types/course";
 
 interface ProgressSidebarProps {
   course: {
     name: string;
     concepts: Array<{ name: string; "high-level": string[] }>;
+    backgroundKnowledge?: Array<{ term: string; type: 'vocabulary' | 'concept' }>;
   };
   progress: {
     current_phase: string | null;
     current_concept?: string | null;
     concepts_progress?: Record<string, ConceptProgressTracking> | null;
+    background_knowledge_progress?: Record<string, BackgroundKnowledgeProgress> | null;
   };
   onConceptSelect?: (conceptName: string) => void;
+  onSkipPhase?: () => void;
 }
 
 const PHASES = [
   { id: "initialization", label: "Setup", icon: Circle },
-  { id: "high-level", label: "Overview", icon: BookOpen },
+  { id: "background-knowledge", label: "Background", icon: BookOpen },
   { id: "concept-learning", label: "Deep Learning", icon: Target },
   { id: "memorization", label: "Memorization", icon: CheckCircle2 },
   { id: "connections", label: "Connections", icon: TrendingUp },
@@ -44,7 +52,7 @@ const PHASES = [
 function getPhaseColor(phase: string): string {
   const colorMap: Record<string, string> = {
     initialization: "text-muted-foreground",
-    "high-level": "text-blue-500",
+    "background-knowledge": "text-blue-500",
     "concept-learning": "text-primary",
     memorization: "text-accent",
     connections: "text-chart-3",
@@ -58,7 +66,7 @@ function getPhaseBadgeVariant(
 ): "default" | "secondary" | "outline" {
   const variantMap: Record<string, "default" | "secondary" | "outline"> = {
     initialization: "outline",
-    "high-level": "secondary",
+    "background-knowledge": "secondary",
     "concept-learning": "default",
     memorization: "default",
     connections: "default",
@@ -71,7 +79,9 @@ export function ProgressSidebar({
   course,
   progress,
   onConceptSelect,
+  onSkipPhase,
 }: ProgressSidebarProps) {
+  const currentPhase = progress.current_phase || 'initialization';
   // Track previous mastery values for animations
   const previousMasteryRef = useRef<Record<string, number>>({});
   const animatingConceptsRef = useRef<Set<string>>(new Set());
@@ -172,6 +182,32 @@ export function ProgressSidebar({
     return stats;
   }, [progress.concepts_progress]);
 
+  // Calculate background knowledge stats
+  const backgroundStats = useMemo(() => {
+    const stats = {
+      total: 0,
+      mastered: 0,
+      needingWork: 0,
+    };
+
+    // Total should be from course definition, not just progress entries
+    const totalTerms = course.backgroundKnowledge?.length || 0;
+    stats.total = totalTerms;
+
+    if (!progress.background_knowledge_progress) {
+      stats.needingWork = totalTerms;
+      return stats;
+    }
+
+    const bgProgress = Object.values(progress.background_knowledge_progress);
+    stats.mastered = bgProgress.filter(
+      (item) => item.currentComprehension >= 0.8
+    ).length;
+    stats.needingWork = stats.total - stats.mastered;
+
+    return stats;
+  }, [progress.background_knowledge_progress, course.backgroundKnowledge]);
+
   // Calculate concept mastery and due flashcards
   const conceptsData = useMemo(() => {
     return course.concepts.map((concept) => {
@@ -238,88 +274,137 @@ export function ProgressSidebar({
     <div className="h-full flex flex-col">
       <ScrollArea className="flex-1 h-0">
         <div className="space-y-6 p-6">
-          {/* Course Header */}
+          {/* Unified Header: Course Name + Overall Progress */}
           <div className="space-y-3">
-            <div className="space-y-2">
-              <h2 className="font-semibold text-lg leading-tight line-clamp-2">
-                {course.name}
-              </h2>
+            <h2 className="font-semibold text-lg leading-tight line-clamp-2">
+              {course.name}
+            </h2>
+            <div className="flex items-center gap-2">
               <Badge
-                variant={getPhaseBadgeVariant(
-                  progress.current_phase || "initialization"
-                )}
+                variant={getPhaseBadgeVariant(currentPhase)}
+                className="shrink-0"
               >
-                {PHASES.find(
-                  (p) => p.id === (progress.current_phase || "initialization")
-                )?.label || progress.current_phase || "Initialization"}
+                {PHASES.find((p) => p.id === currentPhase)?.label || currentPhase}
               </Badge>
+              <span className="text-xs text-muted-foreground">·</span>
+              <span className="text-xs font-medium">{overallProgress}% Complete</span>
             </div>
-
-            {/* Overall Progress */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">Overall Progress</span>
-                <span className="font-medium">{overallProgress}%</span>
-              </div>
-              <Progress value={overallProgress} className="h-2" />
-            </div>
+            <Progress value={overallProgress} className="h-2" />
           </div>
 
           <Separator />
 
-          {/* Current Session Stats */}
-          <Card className="shadow-sm">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm flex items-center gap-2">
-                <Target className="h-4 w-4" />
-                Today's Session
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {/* Questions Answered */}
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>Questions</span>
+          {/* Background Knowledge */}
+          {(progress.current_phase === 'initialization' || progress.current_phase === 'background-knowledge') && backgroundStats.total > 0 && (
+            <>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold flex items-center gap-2">
+                    <BookOpen className="h-4 w-4" />
+                    Background Knowledge
+                  </h3>
+                  <span className="text-xs text-muted-foreground">
+                    {backgroundStats.mastered}/{backgroundStats.total}
+                  </span>
                 </div>
-                <span className="font-medium text-sm">
-                  {sessionStats.questionsAnswered}
-                </span>
-              </div>
 
-              {/* Average Comprehension */}
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <TrendingUp className="h-4 w-4" />
-                  <span>Avg. Score</span>
+                {/* Scrollable Terms List */}
+                <div className="max-h-60 overflow-y-auto space-y-2 pr-2">
+                  {course.backgroundKnowledge
+                    ?.map((item) => {
+                      const itemProgress = progress.background_knowledge_progress?.[item.term];
+                      const comprehension = itemProgress?.currentComprehension || 0;
+                      const isMastered = comprehension >= 0.8;
+                      const hasProgress = itemProgress !== undefined;
+
+                      return {
+                        ...item,
+                        comprehension,
+                        isMastered,
+                        hasProgress,
+                      };
+                    })
+                    .sort((a, b) => {
+                      // Sort: highest progress first
+                      return b.comprehension - a.comprehension;
+                    })
+                    .map((item) => (
+                      <div
+                        key={item.term}
+                        className="relative overflow-hidden rounded-md text-xs"
+                      >
+                        {/* Background progress bar - color transitions from blue to green */}
+                        <div className="absolute inset-0 flex">
+                          <div
+                            className="transition-all duration-500"
+                            style={{
+                              width: `${item.comprehension * 100}%`,
+                              backgroundColor: `rgb(${59 + (34 - 59) * item.comprehension} ${130 + (197 - 130) * item.comprehension} ${246 + (94 - 246) * item.comprehension} / 0.2)`
+                            }}
+                          />
+                          <div className="flex-1 bg-muted/50" />
+                        </div>
+
+                        {/* Content */}
+                        <div className="relative flex items-center gap-2 p-2">
+                          {item.isMastered ? (
+                            <CheckCircle2 className="h-3.5 w-3.5 text-green-500 shrink-0" />
+                          ) : item.hasProgress ? (
+                            <Circle className="h-3.5 w-3.5 text-primary shrink-0" />
+                          ) : (
+                            <Circle className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                          )}
+                          <span className={cn(
+                            "truncate flex-1",
+                            item.isMastered && "text-green-700 dark:text-green-400 font-medium",
+                            !item.hasProgress && "text-muted-foreground"
+                          )}>
+                            {item.term}
+                          </span>
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 shrink-0">
+                            {item.type}
+                          </Badge>
+                        </div>
+                      </div>
+                    ))}
                 </div>
-                <span className="font-medium text-sm">
-                  {Math.round(sessionStats.averageComprehension * 100)}%
-                </span>
               </div>
+              <Separator />
+            </>
+          )}
 
-              {/* Current Streak */}
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Flame className="h-4 w-4 text-accent" />
-                  <span>Streak</span>
-                </div>
-                <span className="font-medium text-sm">
-                  {sessionStats.currentStreak} day
-                  {sessionStats.currentStreak !== 1 ? "s" : ""}
-                </span>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Separator />
+          {/* Phase Navigation Controls */}
+          {currentPhase !== 'complete' && onSkipPhase && (
+            <>
+              <Alert>
+                <AlertTriangle className="h-4 w-4" />
+                <AlertDescription className="space-y-2">
+                  <p className="text-xs">
+                    Skip this phase if you already know the material. All items will be marked as complete.
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={onSkipPhase}
+                    className="w-full"
+                  >
+                    <SkipForward className="h-3.5 w-3.5 mr-2" />
+                    Skip {PHASES.find(p => p.id === currentPhase)?.label}
+                  </Button>
+                </AlertDescription>
+              </Alert>
+              <Separator />
+            </>
+          )}
 
           {/* Concept Tree */}
-          <div className="space-y-3">
-            <h3 className="text-sm font-semibold flex items-center gap-2">
-              <BookOpen className="h-4 w-4" />
-              Concepts
-            </h3>
+          {(currentPhase === 'concept-learning' || currentPhase === 'memorization' || currentPhase === 'drawing-connections') && (
+            <>
+              <div className="space-y-3">
+                <h3 className="text-sm font-semibold flex items-center gap-2">
+                  <BookOpen className="h-4 w-4" />
+                  Concepts
+                </h3>
 
             <div className="space-y-2">
               {conceptsData.map((concept) => (
@@ -427,9 +512,10 @@ export function ProgressSidebar({
                 </button>
               ))}
             </div>
-          </div>
-
-          <Separator />
+              </div>
+              <Separator />
+            </>
+          )}
 
           {/* Phase Progress Timeline */}
           <div className="space-y-3">

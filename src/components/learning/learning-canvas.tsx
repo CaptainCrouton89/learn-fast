@@ -8,6 +8,7 @@ import { Loader2, AlertCircle } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import type { QuestionData, EvaluationData } from "@/lib/learning/types";
 import type { ConceptProgressTracking } from "@/types/course";
+import { useCourseMetadata, useCourseProgress } from "@/lib/swr/hooks";
 
 interface LearningCanvasProps {
   courseId: string;
@@ -17,19 +18,8 @@ interface LearningCanvasProps {
     concepts_progress: Record<string, ConceptProgressTracking> | null;
     current_concept: string | null;
     current_phase: string | null;
+    background_knowledge_progress: Record<string, import("@/types/course").BackgroundKnowledgeProgress> | null;
   }) => void;
-}
-
-// ============================================================================
-// Local Storage Keys
-// ============================================================================
-
-function getMessagesKey(courseId: string): string {
-  return `messages-${courseId}`;
-}
-
-function getNextQuestionKey(courseId: string): string {
-  return `nextQuestion-${courseId}`;
 }
 
 // ============================================================================
@@ -47,27 +37,57 @@ function convertSessionMemoryToMessages(
     // Pattern: assistant messages are questions/feedback, user messages are answers
     if (msg.role === "assistant") {
       // Determine if it's a question or feedback based on context
-      // Questions typically come before user answers
       const nextMsg = sessionMemory[i + 1];
+      const prevMsg = sessionMemory[i - 1];
 
-      if (nextMsg && nextMsg.role === "user") {
-        // This is a question with a user answer following
+      // A message is a QUESTION if:
+      // 1. It's followed by a user answer, OR
+      // 2. It's the last message (unanswered question), OR
+      // 3. It's the first assistant message (no previous user answer)
+      const isQuestion =
+        (nextMsg && nextMsg.role === "user") || // Followed by answer
+        (!nextMsg) || // Last message (unanswered)
+        (!prevMsg || prevMsg.role === "assistant"); // First message or follows another assistant msg
+
+      if (isQuestion) {
+        // Determine question type from message metadata
+        // Background knowledge questions have targetBackgroundTerm, concept questions have targetTopic
+        const targetBackgroundTerm = (msg as { targetBackgroundTerm?: string }).targetBackgroundTerm;
+        const targetTopic = (msg as { targetTopic?: string }).targetTopic;
+        const isBackgroundKnowledge = !!targetBackgroundTerm;
+
+        // Strict validation: Legacy session_memory without metadata is not supported
+        if (!targetBackgroundTerm && !targetTopic) {
+          throw new Error(
+            'Invalid session_memory: Question messages must have either targetBackgroundTerm or targetTopic. ' +
+            'Your session data is from an older version. Please delete this course progress and restart the learning session.'
+          );
+        }
+
+        // This is a question
         messages.push({
           id: `q-${i}`,
           role: "assistant",
           type: "question",
           content: msg.content,
-          // We don't have full questionData from history, create minimal version
-          // Note: concept field is unknown from history, will be refreshed from backend if needed
-          questionData: {
-            question: msg.content,
-            questionType: "concept" as const,
-            concept: "Unknown", // Placeholder - real value comes from backend
-          },
+          // Reconstruct questionData from message metadata
+          questionData: isBackgroundKnowledge
+            ? {
+                question: msg.content,
+                questionType: "background-knowledge" as const,
+                targetBackgroundTerm: targetBackgroundTerm!,
+                backgroundType: "vocabulary" as const, // Default, actual type not stored in history
+              }
+            : {
+                question: msg.content,
+                questionType: "concept" as const,
+                concept: undefined, // Will fall back to currentConcept prop during validation
+                targetTopic: targetTopic!, // Now guaranteed to exist
+              },
           timestamp: new Date(Date.now() - (sessionMemory.length - i) * 60000),
         });
       } else {
-        // This is feedback (follows a user answer)
+        // This is feedback (assistant message that follows a user answer)
         messages.push({
           id: `f-${i}`,
           role: "assistant",
@@ -102,126 +122,100 @@ export function LearningCanvas({
   currentConcept,
   onProgressUpdate,
 }: LearningCanvasProps) {
+  // SWR hooks for data fetching
+  const { metadata: courseMetadata, isLoading: metadataLoading, isError: metadataError } = useCourseMetadata(courseId);
+  const { progress, isLoading: progressLoading, isError: progressError } = useCourseProgress(courseId);
+
+  // Local component state
   const [messages, setMessages] = useState<Message[]>([]);
   const [answer, setAnswer] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isInitializing, setIsInitializing] = useState(true);
+  const [isInitialized, setIsInitialized] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [currentQuestion, setCurrentQuestion] = useState<QuestionData | null>(null);
-  const [courseMetadata, setCourseMetadata] = useState<{
-    depth: "overview" | "standard" | "comprehensive";
-    timeAvailable: string;
-    topic: string;
-  } | null>(null);
 
   // ============================================================================
   // Initialize: Load conversation history
   // ============================================================================
 
   useEffect(() => {
+    // Wait for both SWR hooks to finish loading
+    if (metadataLoading || progressLoading) {
+      return;
+    }
+
+    // Check for SWR errors
+    if (metadataError || progressError) {
+      setError(new Error("Failed to load course data"));
+      return;
+    }
+
+    // Only initialize once
+    if (isInitialized) {
+      return;
+    }
+
     initializeConversation();
-  }, [courseId, currentConcept]);
+  }, [courseId, metadataLoading, progressLoading, metadataError, progressError, isInitialized]);
 
   async function initializeConversation() {
-    setIsInitializing(true);
     setError(null);
 
     try {
-      // 1. Fetch course metadata
-      const courseResponse = await fetch(`/api/courses/${courseId}`);
-      if (courseResponse.ok) {
-        const courseResult = await courseResponse.json();
-        const course = courseResult.data;
-
-        if (course?.course_data && course?.metadata) {
-          setCourseMetadata({
-            depth: course.metadata.depth,
-            timeAvailable: course.metadata.estimated_hours ? `${course.metadata.estimated_hours}hour` : "1hour",
-            topic: course.course_data.name || course.name || "the course material",
-          });
-        }
+      // Progress data is already loaded via SWR
+      if (!progress) {
+        throw new Error("No progress data available");
       }
 
-      // 2. Try to load messages from localStorage first
-      let loadedMessages: Message[] = [];
-      const cachedMessagesStr = localStorage.getItem(getMessagesKey(courseId));
-      if (cachedMessagesStr) {
-        try {
-          const cachedMessages: Message[] = JSON.parse(cachedMessagesStr);
-          // Convert timestamp strings back to Date objects
-          const hydratedMessages = cachedMessages.map(msg => ({
-            ...msg,
-            timestamp: new Date(msg.timestamp),
-          }));
-          setMessages(hydratedMessages);
-          loadedMessages = hydratedMessages;
-        } catch (e) {
-          console.error("Failed to parse cached messages:", e);
-          localStorage.removeItem(getMessagesKey(courseId));
-        }
-      }
+      console.log('[LearningCanvas] Session memory:', progress.session_memory?.messages);
 
-      // 2. Check for cached next question from previous submit-answer
-      const cachedQuestionStr = sessionStorage.getItem(getNextQuestionKey(courseId));
-      if (cachedQuestionStr) {
-        sessionStorage.removeItem(getNextQuestionKey(courseId));
-        const questionData: QuestionData = JSON.parse(cachedQuestionStr);
-        addQuestionMessage(questionData);
-        setCurrentQuestion(questionData);
-        setIsInitializing(false);
-        return;
-      }
+      // Convert session_memory to messages
+      if (progress.session_memory?.messages) {
+        const historyMessages = convertSessionMemoryToMessages(
+          progress.session_memory.messages
+        );
 
-      // 3. Fetch progress data to get session memory
-      const progressResponse = await fetch(`/api/courses/${courseId}/progress`);
-      if (progressResponse.ok) {
-        const result = await progressResponse.json();
-        const progressData = result.data;
+        console.log('[LearningCanvas] Converted messages:', historyMessages);
+        setMessages(historyMessages);
 
-        // Convert session_memory to messages if we don't have cached ones
-        if (!cachedMessagesStr && progressData.session_memory?.messages) {
-          const historyMessages = convertSessionMemoryToMessages(
-            progressData.session_memory.messages
-          );
-          setMessages(historyMessages);
-          persistMessages(historyMessages);
-          loadedMessages = historyMessages;
-        }
-      }
+        // Check if we already have an unanswered question
+        if (historyMessages.length > 0) {
+          const lastMessage = historyMessages[historyMessages.length - 1];
+          console.log('[LearningCanvas] Last message:', lastMessage);
 
-      // 4. Check if we already have an unanswered question
-      if (loadedMessages.length > 0) {
-        const lastMessage = loadedMessages[loadedMessages.length - 1];
-
-        // If last message is a question (not followed by an answer), restore it
-        if (lastMessage.type === "question" && lastMessage.questionData) {
-          setCurrentQuestion(lastMessage.questionData);
-          setIsInitializing(false);
-          return;
-        }
-
-        // Also check if second-to-last is a question followed by system message
-        // (e.g., phase transition) rather than user answer
-        if (loadedMessages.length >= 2) {
-          const secondToLast = loadedMessages[loadedMessages.length - 2];
-          if (
-            secondToLast.type === "question" &&
-            secondToLast.questionData &&
-            lastMessage.role === "system"
-          ) {
-            setCurrentQuestion(secondToLast.questionData);
-            setIsInitializing(false);
+          // If last message is a question (not followed by an answer), restore it
+          if (lastMessage.type === "question" && lastMessage.questionData) {
+            console.log('[LearningCanvas] Restoring unanswered question from history');
+            setCurrentQuestion(lastMessage.questionData);
+            setIsInitialized(true);
             return;
+          }
+
+          // Also check if second-to-last is a question followed by system message
+          // (e.g., phase transition) rather than user answer
+          if (historyMessages.length >= 2) {
+            const secondToLast = historyMessages[historyMessages.length - 2];
+            if (
+              secondToLast.type === "question" &&
+              secondToLast.questionData &&
+              lastMessage.role === "system"
+            ) {
+              console.log('[LearningCanvas] Restoring question before system message');
+              setCurrentQuestion(secondToLast.questionData);
+              setIsInitialized(true);
+              return;
+            }
           }
         }
       }
 
-      // 5. If no pending question in history, fetch a new question
+      // If no pending question in history, fetch a new question
+      console.log('[LearningCanvas] No pending question found, fetching new one');
       await loadNextQuestion();
+      setIsInitialized(true);
     } catch (err) {
       setError(err instanceof Error ? err : new Error("Failed to initialize conversation"));
-    } finally {
-      setIsInitializing(false);
+      setIsInitialized(true); // Mark as initialized even on error to prevent infinite loop
     }
   }
 
@@ -254,12 +248,16 @@ export function LearningCanvas({
   async function handleSubmitAnswer() {
     if (!answer.trim() || !currentQuestion) return;
 
+    // Validate concept is present for non-background-knowledge questions FIRST
+    if (currentQuestion.questionType !== 'background-knowledge') {
+      const conceptToUse = currentQuestion.concept || currentConcept;
+      if (!conceptToUse) {
+        throw new Error("Missing concept in question data - cannot submit answer without concept context");
+      }
+    }
+
     // Use concept from currentQuestion as source of truth, fall back to prop
     const conceptToUse = currentQuestion.concept || currentConcept;
-
-    if (!conceptToUse) {
-      throw new Error("Missing concept in question data - cannot submit answer without concept context");
-    }
 
     const userAnswer = answer.trim();
     setAnswer(""); // Clear input immediately for better UX
@@ -281,7 +279,6 @@ export function LearningCanvas({
 
     setMessages((prev) => {
       const updated = [...prev, streamingMessage];
-      persistMessages(updated);
       return updated;
     });
 
@@ -291,7 +288,7 @@ export function LearningCanvas({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           phase: currentPhase,
-          concept: conceptToUse,
+          concept: conceptToUse || null,  // Send null instead of undefined for background-knowledge
           userAnswer,
           questionData: currentQuestion,
         }),
@@ -316,6 +313,7 @@ export function LearningCanvas({
         transitioned?: boolean;
         newPhase?: string;
         transitionReason?: string;
+        questionData?: QuestionData;
       } = {};
 
       // Create placeholder for streaming question
@@ -411,8 +409,7 @@ export function LearningCanvas({
 
                   setMessages((prev) => {
                     const updated = [...prev, questionMessage];
-                    persistMessages(updated);
-                    return updated;
+                                  return updated;
                   });
                 } else {
                   // Update streaming question with accumulated content
@@ -433,7 +430,19 @@ export function LearningCanvas({
                   transitioned: parsed.transitioned,
                   newPhase: parsed.newPhase,
                   transitionReason: parsed.transitionReason,
+                  questionData: parsed.questionData,
                 };
+
+                // Update question message with correct questionData from backend
+                if (parsed.questionData && questionMessageId) {
+                  setMessages((prev) =>
+                    prev.map((msg) =>
+                      msg.id === questionMessageId
+                        ? { ...msg, questionData: parsed.questionData }
+                        : msg
+                    )
+                  );
+                }
 
                 // Notify parent of progress update if available
                 if (parsed.updatedProgress && onProgressUpdate) {
@@ -462,7 +471,7 @@ export function LearningCanvas({
               return {
                 ...msg,
                 content: accumulatedQuestion,
-                questionData: {
+                questionData: finalData.questionData || {
                   question: accumulatedQuestion,
                   questionType: "concept" as const,
                   concept: conceptToUse,
@@ -472,8 +481,7 @@ export function LearningCanvas({
             }
             return msg;
           });
-          persistMessages(updated);
-          return updated;
+              return updated;
         });
 
         // Handle phase transition
@@ -485,8 +493,11 @@ export function LearningCanvas({
           );
         }
 
-        // Set current question from streamed question
-        if (questionMessageId && accumulatedQuestion) {
+        // Set current question from metadata (contains complete QuestionData)
+        if (finalData.questionData) {
+          setCurrentQuestion(finalData.questionData);
+        } else if (questionMessageId && accumulatedQuestion) {
+          // Fallback to constructed question (backwards compatibility)
           setCurrentQuestion({
             question: accumulatedQuestion,
             questionType: "concept" as const,
@@ -510,8 +521,7 @@ export function LearningCanvas({
                 }
               : msg
           );
-          persistMessages(updated);
-          return updated;
+              return updated;
         });
 
         throw streamError;
@@ -549,12 +559,16 @@ export function LearningCanvas({
   async function handleIDontKnow() {
     if (!currentQuestion) return;
 
+    // Validate concept is present for non-background-knowledge questions FIRST
+    if (currentQuestion.questionType !== 'background-knowledge') {
+      const conceptToUse = currentQuestion.concept || currentConcept;
+      if (!conceptToUse) {
+        throw new Error("Missing concept in question data - cannot submit answer without concept context");
+      }
+    }
+
     // Use concept from currentQuestion as source of truth, fall back to prop
     const conceptToUse = currentQuestion.concept || currentConcept;
-
-    if (!conceptToUse) {
-      throw new Error("Missing concept in question data - cannot submit answer without concept context");
-    }
 
     // Add user message indicating they don't know
     addUserMessage("I don't know");
@@ -573,7 +587,6 @@ export function LearningCanvas({
 
     setMessages((prev) => {
       const updated = [...prev, streamingMessage];
-      persistMessages(updated);
       return updated;
     });
 
@@ -584,7 +597,7 @@ export function LearningCanvas({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           phase: currentPhase,
-          concept: conceptToUse,
+          concept: conceptToUse || null,  // Send null instead of undefined for background-knowledge
           userAnswer: "I don't know",
           questionData: currentQuestion,
         }),
@@ -606,6 +619,7 @@ export function LearningCanvas({
       let textStreamComplete = false;
       let finalData: {
         score?: number;
+        questionData?: QuestionData;
       } = {};
       let questionMessageId: string | null = null;
 
@@ -698,8 +712,7 @@ export function LearningCanvas({
 
                   setMessages((prev) => {
                     const updated = [...prev, questionMessage];
-                    persistMessages(updated);
-                    return updated;
+                                  return updated;
                   });
                 } else {
                   setMessages((prev) =>
@@ -720,6 +733,14 @@ export function LearningCanvas({
                     })
                   );
                 }
+              }
+
+              // Handle metadata (phase transitions and progress updates)
+              if (parsed.type === "metadata") {
+                finalData = {
+                  ...finalData, // Keep score if already set
+                  questionData: parsed.questionData,
+                };
               }
             } catch (parseError) {
               console.error("Failed to parse stream chunk:", parseError);
@@ -752,12 +773,14 @@ export function LearningCanvas({
             }
             return msg;
           });
-          persistMessages(updated);
-          return updated;
+              return updated;
         });
 
-        // Set current question from streamed question
-        if (questionMessageId && accumulatedQuestion) {
+        // Set current question from metadata (contains complete QuestionData)
+        if (finalData.questionData) {
+          setCurrentQuestion(finalData.questionData);
+        } else if (questionMessageId && accumulatedQuestion) {
+          // Fallback to constructed question (backwards compatibility)
           setCurrentQuestion({
             question: accumulatedQuestion,
             questionType: "concept" as const,
@@ -780,8 +803,7 @@ export function LearningCanvas({
                 }
               : msg
           );
-          persistMessages(updated);
-          return updated;
+              return updated;
         });
 
         throw streamError;
@@ -809,7 +831,6 @@ export function LearningCanvas({
 
     setMessages((prev) => {
       const updated = [...prev, newMessage];
-      persistMessages(updated);
       return updated;
     });
   }
@@ -825,7 +846,6 @@ export function LearningCanvas({
 
     setMessages((prev) => {
       const updated = [...prev, newMessage];
-      persistMessages(updated);
       return updated;
     });
   }
@@ -844,23 +864,18 @@ export function LearningCanvas({
 
     setMessages((prev) => {
       const updated = [...prev, newMessage];
-      persistMessages(updated);
       return updated;
     });
-  }
-
-  function persistMessages(msgs: Message[]) {
-    // Keep only last 50 messages to prevent bloat
-    const trimmed = msgs.slice(-50);
-    localStorage.setItem(getMessagesKey(courseId), JSON.stringify(trimmed));
   }
 
   // ============================================================================
   // Render
   // ============================================================================
 
-  // Initial loading state
-  if (isInitializing) {
+  // Initial loading state (SWR is fetching data)
+  const isLoading = metadataLoading || progressLoading || !isInitialized;
+
+  if (isLoading) {
     return (
       <div className="h-full flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
@@ -871,8 +886,8 @@ export function LearningCanvas({
     );
   }
 
-  // Error state
-  if (error) {
+  // Error state (either SWR error or initialization error)
+  if (error || metadataError || progressError) {
     return (
       <div className="h-full flex items-center justify-center p-6">
         <Card className="p-6 max-w-md">
@@ -880,11 +895,14 @@ export function LearningCanvas({
             <AlertCircle className="h-6 w-6 text-destructive mt-0.5 flex-shrink-0" />
             <div className="space-y-2">
               <h3 className="font-semibold text-destructive">Something went wrong</h3>
-              <p className="text-sm text-muted-foreground">{error.message}</p>
+              <p className="text-sm text-muted-foreground">
+                {error?.message || "Failed to load course data"}
+              </p>
               <Button
                 onClick={() => {
                   setError(null);
-                  initializeConversation();
+                  setIsInitialized(false);
+                  // SWR will automatically refetch on retry
                 }}
                 variant="outline"
               >

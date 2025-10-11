@@ -1,20 +1,14 @@
 "use client";
 
-import { useEffect, useState, use } from "react";
+import { useState, use } from "react";
 import { useRouter } from "next/navigation";
 import { LearningCanvas } from "@/components/learning/learning-canvas";
 import { ProgressSidebar } from "@/components/learning/progress-sidebar";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Menu, X } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
-import { CourseJSON, CourseProgress, ConceptProgressTracking } from "@/types/course";
-
-interface Course {
-  id: string;
-  name: string;
-  course_data: CourseJSON;
-  course_progress: CourseProgress[];
-}
+import { CourseProgress, ConceptProgressTracking } from "@/types/course";
+import { useCourseData } from "@/lib/swr/hooks";
 
 export default function LearnPage({
   params,
@@ -23,60 +17,78 @@ export default function LearnPage({
 }) {
   const { courseId } = use(params);
   const router = useRouter();
-  const [course, setCourse] = useState<Course | null>(null);
-  const [progress, setProgress] = useState<CourseProgress | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { course, progress, isLoading, isError, mutateProgress } = useCourseData(courseId);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  useEffect(() => {
-    loadCourse();
-  }, [courseId]);
+  // Local state for optimistic updates
+  const [localProgress, setLocalProgress] = useState<CourseProgress | null>(null);
 
-  async function loadCourse() {
-    try {
-      const response = await fetch(`/api/courses/${courseId}`);
-      if (!response.ok) throw new Error("Failed to load course");
-
-      const { data } = await response.json();
-      setCourse(data);
-
-      if (data.course_progress?.[0]) {
-        setProgress(data.course_progress[0]);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "An error occurred");
-    } finally {
-      setLoading(false);
-    }
-  }
+  // Use local progress if available, otherwise use SWR progress
+  const currentProgress = localProgress || progress;
 
   function handleProgressUpdate(progressData: {
     concepts_progress: Record<string, ConceptProgressTracking> | null;
     current_concept: string | null;
     current_phase: string | null;
+    background_knowledge_progress: Record<string, import("@/types/course").BackgroundKnowledgeProgress> | null;
   }) {
-    setProgress((prev) => {
-      if (!prev) return prev;
+    setLocalProgress((prev) => {
+      const base = prev || progress;
+      if (!base) return null;
       return {
-        ...prev,
+        ...base,
         concepts_progress: progressData.concepts_progress,
         current_concept: progressData.current_concept,
         current_phase: progressData.current_phase,
+        background_knowledge_progress: progressData.background_knowledge_progress,
       };
     });
   }
 
+  async function handleSkipPhase() {
+    if (!currentProgress || !course) return;
+
+    // Determine next phase
+    const phases = ['initialization', 'background-knowledge', 'concept-learning', 'memorization', 'drawing-connections', 'complete'];
+    const currentPhaseIndex = phases.indexOf(currentProgress.current_phase || 'initialization');
+    const nextPhase = phases[Math.min(currentPhaseIndex + 1, phases.length - 1)];
+
+    try {
+      // Call API to skip current phase and transition to next
+      const response = await fetch(`/api/courses/${courseId}/skip-phase`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentPhase: currentProgress.current_phase,
+          nextPhase,
+        }),
+      });
+
+      if (!response.ok) throw new Error('Failed to skip phase');
+
+      const { updatedProgress } = await response.json();
+
+      // Update local state with new phase
+      setLocalProgress(updatedProgress);
+
+      // Revalidate SWR cache to get fresh data
+      await mutateProgress();
+    } catch (err) {
+      console.error('Failed to skip phase:', err);
+      alert('Failed to skip phase. Please try again.');
+    }
+  }
+
   async function updateProgress() {
-    if (!progress) return;
+    if (!currentProgress) return;
 
     try {
       await fetch(`/api/courses/${courseId}/progress`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          currentModule: progress.current_module,
-          currentLesson: progress.current_lesson,
+          currentModule: currentProgress.current_module,
+          currentLesson: currentProgress.current_lesson,
         }),
       });
     } catch (err) {
@@ -85,9 +97,9 @@ export default function LearnPage({
   }
 
   function handleSelectLesson(moduleIndex: number, lessonIndex: number) {
-    if (progress) {
-      setProgress({
-        ...progress,
+    if (currentProgress) {
+      setLocalProgress({
+        ...currentProgress,
         current_module: moduleIndex,
         current_lesson: lessonIndex,
       });
@@ -95,7 +107,7 @@ export default function LearnPage({
     }
   }
 
-  if (loading) {
+  if (isLoading) {
     return (
       <div className="flex items-center justify-center h-screen">
         <p className="text-muted-foreground">Loading course...</p>
@@ -103,10 +115,12 @@ export default function LearnPage({
     );
   }
 
-  if (error || !course || !progress) {
+  if (isError || !course || !currentProgress) {
     return (
       <div className="flex flex-col items-center justify-center h-screen gap-4">
-        <p className="text-destructive">{error || "Course not found"}</p>
+        <p className="text-destructive">
+          {isError ? "Failed to load course" : "Course not found"}
+        </p>
         <Button onClick={() => router.push("/dashboard")}>
           <ArrowLeft className="h-4 w-4 mr-2" />
           Back to Dashboard
@@ -130,8 +144,8 @@ export default function LearnPage({
         <div className="flex-1">
           <h1 className="font-semibold">{course.name}</h1>
           <p className="text-sm text-muted-foreground">
-            Module {progress.current_module + 1} · Lesson{" "}
-            {progress.current_lesson + 1}
+            Module {currentProgress.current_module + 1} · Lesson{" "}
+            {currentProgress.current_lesson + 1}
           </p>
         </div>
 
@@ -151,13 +165,15 @@ export default function LearnPage({
               course={{
                 name: course.name,
                 concepts: course.course_data.concepts,
+                backgroundKnowledge: course.course_data.backgroundKnowledge,
               }}
-              progress={progress}
+              progress={currentProgress}
               onConceptSelect={(conceptName) => {
                 // TODO: Implement concept navigation
                 console.log("Selected concept:", conceptName);
                 setSidebarOpen(false);
               }}
+              onSkipPhase={handleSkipPhase}
             />
           </SheetContent>
         </Sheet>
@@ -169,8 +185,8 @@ export default function LearnPage({
         <main className="flex-1 overflow-hidden">
           <LearningCanvas
             courseId={courseId}
-            currentPhase={progress.current_phase || "initialization"}
-            currentConcept={progress.current_concept || undefined}
+            currentPhase={currentProgress.current_phase || "initialization"}
+            currentConcept={currentProgress.current_concept || undefined}
             onProgressUpdate={handleProgressUpdate}
           />
         </main>
@@ -181,12 +197,14 @@ export default function LearnPage({
             course={{
               name: course.name,
               concepts: course.course_data.concepts,
+              backgroundKnowledge: course.course_data.backgroundKnowledge,
             }}
-            progress={progress}
+            progress={currentProgress}
             onConceptSelect={(conceptName) => {
               // TODO: Implement concept navigation
               console.log("Selected concept:", conceptName);
             }}
+            onSkipPhase={handleSkipPhase}
           />
         </aside>
       </div>

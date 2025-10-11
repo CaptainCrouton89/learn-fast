@@ -6,15 +6,25 @@ Interactive learning UI components for the adaptive learning system.
 
 **Canvas (`learning-canvas.tsx`)**
 - Client component using `useState` (no reducer)
-- Fetches questions from `/api/courses/[courseId]/learn/question` (GET)
+- **Data loading**: SWR hooks for initialization data (fixes React Strict Mode double-firing)
+  - `useCourseMetadata(courseId)` - Loads course metadata (depth, timeAvailable, topic)
+  - `useCourseProgress(courseId)` - Loads progress + session memory
+  - Deduplication (2s window) prevents duplicate API calls in development
+  - Error handling via SWR's `isError` state
+- **Question fetching**: Manual fetch to `/api/courses/[courseId]/learn/question` (GET)
+  - NOT using SWR because it has side effects (generates new questions)
+  - Server-side deduplication via session_memory (returns unanswered questions)
 - Submits answers to `/api/courses/[courseId]/learn/answer` (POST with SSE)
 - **Progress updates**: Optional `onProgressUpdate` callback sends `concepts_progress`, `current_concept`, `current_phase` to parent on metadata events
-- **Course metadata**: Fetches course data on init (depth, timeAvailable, topic) for context question generation
-- **Concept tracking**: Uses `questionData.concept` field as source of truth (throws if missing on submit)
-- Three-layer conversation history:
-  - `localStorage`: Last 50 messages (client cache)
-  - `sessionStorage`: Next question from previous answer (optimization)
-  - Backend `session_memory`: Source of truth, hydrated on initialization
+- **Concept tracking**:
+  - Uses `questionData.concept` field as source of truth, falls back to `currentConcept` prop
+  - Background-knowledge questions: Concept is optional (sends `null` to API)
+  - Concept-specific questions: Concept is required (throws if missing on submit)
+- **Conversation history**: Backend `session_memory` is the single source of truth
+  - Loaded via SWR on mount
+  - Messages hydrated from `session_memory.messages` array on initialization
+  - Local `isInitialized` flag prevents re-initialization on subsequent renders
+  - **Strict validation**: Throws error if session_memory lacks `targetBackgroundTerm` or `targetTopic` metadata (legacy data not supported)
 
 **Stream (`message-stream.tsx`)**
 - Displays conversation-style learning interactions
@@ -30,9 +40,15 @@ Interactive learning UI components for the adaptive learning system.
 
 **Progress Sidebar (`progress-sidebar.tsx`)**
 - Session stats: Questions answered today, avg comprehension, streak calculation
+- **Background knowledge tracking**: Dedicated section during initialization/background-knowledge phases
+  - Shows all terms from `course.backgroundKnowledge` array
+  - Individual comprehension progress bars (blue → green gradient as mastery increases)
+  - Sorted by comprehension (highest first)
+  - Visual states: mastered (≥0.8, green checkmark), in-progress (circle icon), not started (muted)
 - Per-concept mastery: Topic comprehension average, due flashcard counting
 - Mastery animations: `animate-flash-green`, `animate-mastery-grow` on progress updates
-- Phase timeline with visual progression
+- Phase timeline: initialization → background-knowledge → concept-learning → memorization → connections → complete
+- **Phase skipping**: Alert with skip button (except complete phase), calls `onSkipPhase` callback to mark all items complete
 
 **Context Menu (`context-menu.tsx`)**
 - Popover for text selection interactions (appears at selection bottom-left)
@@ -68,5 +84,5 @@ data: [DONE]\n\n
 - Accumulate chunks in local state
 - Update message objects by ID
 - Finalize `isStreaming: false` when stream completes
-- Cache next question to sessionStorage for instant re-initialization
 - Context threads accumulate in popover component state (separate from main message history)
+- All conversation state stored server-side in `session_memory` (no client caching)
