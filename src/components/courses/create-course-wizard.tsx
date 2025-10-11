@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { GenerateCourseRequestSchema, GenerateCourseRequest } from "@/types/course";
+import { useGenerateCourse } from "@/lib/swr/hooks";
 import {
   Dialog,
   DialogContent,
@@ -48,6 +49,7 @@ export function CreateCourseWizard({
   const router = useRouter();
   const [step, setStep] = useState<"input" | "generating" | "success">("input");
   const [progress, setProgress] = useState(0);
+  const { generateCourse, isGenerating, error: generateError } = useGenerateCourse();
 
   const form = useForm<GenerateCourseRequest>({
     resolver: zodResolver(GenerateCourseRequestSchema),
@@ -73,21 +75,10 @@ export function CreateCourseWizard({
     }, 250);
 
     try {
-      const response = await fetch("/api/courses/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
+      const result = await generateCourse(data);
 
       clearInterval(progressInterval);
       setProgress(100);
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to generate course");
-      }
-
-      const { data: result } = await response.json();
 
       setStep("success");
       toast.success("Course created successfully!");

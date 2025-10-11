@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CourseCard } from "@/components/dashboard/course-card";
 import { CreateCourseWizard } from "@/components/courses/create-course-wizard";
@@ -8,54 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Plus, Search, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { CourseMetadata } from "@/types/course";
-
-interface Course {
-  id: string;
-  name: string;
-  description: string;
-  metadata: CourseMetadata;
-  created_at: string;
-  course_progress?: Array<{
-    current_module: number;
-    current_lesson: number;
-    performance: {
-      comprehension_scores: number[];
-      flashcard_accuracy: number;
-      time_spent: number;
-      correct_answers?: number;
-      total_questions?: number;
-    };
-    last_accessed_at: string;
-    completed_at?: string;
-  }>;
-}
+import { useCourses } from "@/lib/swr/hooks";
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { courses, isLoading, isError, mutate } = useCourses();
   const [searchQuery, setSearchQuery] = useState("");
   const [showWizard, setShowWizard] = useState(false);
-
-  useEffect(() => {
-    loadCourses();
-  }, []);
-
-  async function loadCourses() {
-    try {
-      const response = await fetch("/api/courses");
-      if (!response.ok) throw new Error("Failed to load courses");
-
-      const { data } = await response.json();
-      setCourses(data);
-    } catch (error) {
-      console.error("Load courses error:", error);
-      toast.error("Failed to load courses");
-    } finally {
-      setLoading(false);
-    }
-  }
 
   async function handleDelete(courseId: string) {
     if (!confirm("Are you sure you want to delete this course?")) return;
@@ -68,7 +27,7 @@ export default function DashboardPage() {
       if (!response.ok) throw new Error("Failed to delete course");
 
       toast.success("Course deleted");
-      loadCourses();
+      mutate();
     } catch (error) {
       console.error("Delete error:", error);
       toast.error("Failed to delete course");
@@ -79,7 +38,7 @@ export default function DashboardPage() {
     router.push(`/learn/${courseId}`);
   }
 
-  const filteredCourses = courses.filter((course) =>
+  const filteredCourses = (courses || []).filter((course) =>
     course.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
@@ -128,11 +87,15 @@ export default function DashboardPage() {
 
       {/* Main content */}
       <main className="container mx-auto px-4 py-8">
-        {loading ? (
+        {isLoading ? (
           <div className="text-center py-12">
             <p className="text-muted-foreground">Loading courses...</p>
           </div>
-        ) : courses.length === 0 ? (
+        ) : isError ? (
+          <div className="text-center py-12">
+            <p className="text-destructive">Failed to load courses. Please try again.</p>
+          </div>
+        ) : !courses || courses.length === 0 ? (
           <div className="text-center py-12">
             <div className="max-w-md mx-auto space-y-4">
               <div className="h-24 w-24 rounded-full bg-primary/10 flex items-center justify-center mx-auto">

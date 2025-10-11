@@ -28,9 +28,9 @@ interface CourseCardProps {
       time_spent: number;
       correct_answers?: number;
       total_questions?: number;
-    };
+    } | null;
     last_accessed_at: string;
-    completed_at?: string;
+    completed_at?: string | null;
   };
   createdAt: string;
   onStart: () => void;
