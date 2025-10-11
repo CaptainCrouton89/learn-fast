@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
 import { GenerateCourseRequestSchema, GenerateCourseRequest } from "@/types/course";
 import { useGenerateCourse } from "@/lib/swr/hooks";
 import {
@@ -62,6 +63,7 @@ export function CreateCourseWizard({
         timeAvailable: "1day",
         priorKnowledge: "",
       },
+      directoryPath: "/",
     },
   });
 

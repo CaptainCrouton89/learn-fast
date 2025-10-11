@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
     const directoryPath = searchParams.get("directory") || "/";
 
-    // Get courses
+    // Get courses (exclude folder placeholders)
     let query = supabase
       .from("courses")
       .select(`
@@ -48,6 +48,7 @@ export async function GET(request: NextRequest) {
       `)
       .eq("user_id", user.id)
       .is("deleted_at", null)
+      .neq("name", "__FOLDER_PLACEHOLDER__")
       .order("created_at", { ascending: false });
 
     if (directoryPath !== "/") {

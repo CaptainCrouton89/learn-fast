@@ -60,6 +60,7 @@ export const GenerateCourseRequestSchema = z.object({
   contentType: z.enum(["upload", "url", "text", "description"]),
   content: z.string(), // For URLs, text, or description
   preferences: CoursePreferencesSchema,
+  directoryPath: z.string().optional(), // Optional folder path
 });
 
 export type GenerateCourseRequest = z.infer<typeof GenerateCourseRequestSchema>;
@@ -80,6 +81,11 @@ export const TutorMessageSchema = z.object({
   role: z.enum(["user", "assistant"]),
   content: z.string(),
   targetTopic: z.string().optional(),
+  targetItem: z.string().optional(),
+  targetBackgroundTerm: z.string().optional(),
+  backgroundType: z.enum(['vocabulary', 'concept']).optional(),
+  concept: z.string().optional(),
+  fields: z.array(z.string()).optional(),
   messageType: z.enum(["question", "answer", "feedback"]).optional(),
 });
 
@@ -162,14 +168,7 @@ export interface CourseWithProgress extends Course {
 
 export interface CourseProgress extends Omit<DbCourseProgress, "session_memory" | "performance" | "concepts_progress" | "background_knowledge_progress"> {
   session_memory: {
-    messages: Array<{
-      role: "user" | "assistant";
-      content: string;
-      targetTopic?: string;
-      targetBackgroundTerm?: string;
-      backgroundType?: 'vocabulary' | 'concept';
-      messageType?: "question" | "answer" | "feedback";
-    }>;
+    messages: TutorMessage[];
     context: unknown;
   } | null;
   performance: {
@@ -267,6 +266,14 @@ export interface ConceptProgressTracking {
   topicProgress: Record<string, TopicProgress>; // Record for JSON compatibility with Supabase
   specialQuestionsAsked: SpecialQuestion[];
   globalPositionCounter: number; // Global counter for spaced repetition scheduling
+  connections_progress?: Record<string, ConnectionScenarioProgress>; // Drawing connections scenarios progress
+}
+
+// Connection scenario progress tracking for drawing connections phase
+export interface ConnectionScenarioProgress {
+  timesAsked: number;     // How many times this scenario has been asked
+  lastScore: number;      // Last comprehension score (0-1) for this scenario
+  lastAsked?: Date;       // When this scenario was last presented
 }
 
 // Flashcard scheduling information for SM-2 algorithm

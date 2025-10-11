@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { name, content, preferences } = validationResult.data;
+    const { name, content, preferences, directoryPath } = validationResult.data;
 
     // Generate course using AI
     const courseData = await generateCourse({
@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
         user_id: user.id,
         name,
         description: `${courseData.concepts.length} concepts covering ${courseData.concepts.map((c: { name: string }) => c.name).join(", ")}`,
-        directory_path: "/",
+        directory_path: directoryPath,
         course_data: courseData,
         metadata,
       })
