@@ -259,9 +259,35 @@ export function ProgressSidebar({
         totalTopics,
         dueFlashcards,
         isCurrent: progress.current_concept === concept.name,
+        topics: concept["high-level"],
       };
     });
   }, [course.concepts, progress.concepts_progress, progress.current_concept]);
+
+  // Get current concept with topic details
+  const currentConceptWithTopics = useMemo(() => {
+    const currentConcept = conceptsData.find(c => c.isCurrent);
+    if (!currentConcept) return null;
+
+    const conceptProgress = progress.concepts_progress?.[currentConcept.name];
+    if (!conceptProgress) return null;
+
+    // Map topics to their progress
+    const topicsWithProgress = currentConcept.topics.map((topicName) => {
+      const topicProgress = conceptProgress.topicProgress[topicName];
+      return {
+        name: topicName,
+        comprehension: topicProgress?.currentComprehension || 0,
+        isMastered: (topicProgress?.currentComprehension || 0) >= 0.8,
+        hasProgress: topicProgress !== undefined,
+      };
+    });
+
+    return {
+      ...currentConcept,
+      topicsWithProgress,
+    };
+  }, [conceptsData, progress.concepts_progress]);
 
   // Update previous mastery values after render
   useEffect(() => {
@@ -271,25 +297,25 @@ export function ProgressSidebar({
   }, [conceptsData]);
 
   return (
-    <div className="h-full flex flex-col">
-      <ScrollArea className="flex-1 h-0">
-        <div className="space-y-6 p-6">
+    <div className="h-full flex flex-col w-full overflow-hidden">
+      <ScrollArea className="flex-1 h-0 w-full">
+        <div className="space-y-6 p-6 w-full max-w-full">
           {/* Unified Header: Course Name + Overall Progress */}
-          <div className="space-y-3">
-            <h2 className="font-semibold text-lg leading-tight line-clamp-2">
+          <div className="space-y-3 w-full max-w-full">
+            <h2 className="font-semibold text-lg leading-tight line-clamp-2 w-full">
               {course.name}
             </h2>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 w-full min-w-0">
               <Badge
                 variant={getPhaseBadgeVariant(currentPhase)}
                 className="shrink-0"
               >
                 {PHASES.find((p) => p.id === currentPhase)?.label || currentPhase}
               </Badge>
-              <span className="text-xs text-muted-foreground">·</span>
-              <span className="text-xs font-medium">{overallProgress}% Complete</span>
+              <span className="text-xs text-muted-foreground shrink-0">·</span>
+              <span className="text-xs font-medium shrink-0">{overallProgress}% Complete</span>
             </div>
-            <Progress value={overallProgress} className="h-2" />
+            <Progress value={overallProgress} className="h-2 w-full" />
           </div>
 
           <Separator />
@@ -297,8 +323,8 @@ export function ProgressSidebar({
           {/* Background Knowledge */}
           {(progress.current_phase === 'initialization' || progress.current_phase === 'background-knowledge') && backgroundStats.total > 0 && (
             <>
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
+              <div className="space-y-3 w-full max-w-full">
+                <div className="flex items-center justify-between w-full min-w-0">
                   <h3 className="text-sm font-semibold flex items-center gap-2">
                     <BookOpen className="h-4 w-4" />
                     Background Knowledge
@@ -376,20 +402,20 @@ export function ProgressSidebar({
           {/* Phase Navigation Controls */}
           {currentPhase !== 'complete' && onSkipPhase && (
             <>
-              <Alert>
+              <Alert className="w-full max-w-full">
                 <AlertTriangle className="h-4 w-4" />
-                <AlertDescription className="space-y-2">
-                  <p className="text-xs">
+                <AlertDescription className="space-y-2 w-full max-w-full">
+                  <p className="text-xs break-words w-full">
                     Skip this phase if you already know the material. All items will be marked as complete.
                   </p>
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={onSkipPhase}
-                    className="w-full"
+                    className="w-full max-w-full"
                   >
-                    <SkipForward className="h-3.5 w-3.5 mr-2" />
-                    Skip {PHASES.find(p => p.id === currentPhase)?.label}
+                    <SkipForward className="h-3.5 w-3.5 mr-2 shrink-0" />
+                    <span className="truncate">Skip {PHASES.find(p => p.id === currentPhase)?.label}</span>
                   </Button>
                 </AlertDescription>
               </Alert>
@@ -397,44 +423,28 @@ export function ProgressSidebar({
             </>
           )}
 
-          {/* Concept Tree */}
-          {(currentPhase === 'concept-learning' || currentPhase === 'memorization' || currentPhase === 'drawing-connections') && (
+          {/* Current Concept with Topics */}
+          {(currentPhase === 'concept-learning' || currentPhase === 'memorization' || currentPhase === 'drawing-connections') && currentConceptWithTopics && (
             <>
-              <div className="space-y-3">
+              <div className="space-y-3 w-full max-w-full">
                 <h3 className="text-sm font-semibold flex items-center gap-2">
                   <BookOpen className="h-4 w-4" />
-                  Concepts
+                  Current Concept
                 </h3>
 
-            <div className="space-y-2">
-              {conceptsData.map((concept) => (
-                <button
-                  key={concept.name}
-                  onClick={() => onConceptSelect?.(concept.name)}
-                  disabled={!onConceptSelect}
+                {/* Current Concept Card */}
+                <div
                   className={cn(
-                    "w-full p-3 rounded-lg border text-left transition-all",
-                    "hover:bg-accent/50 hover:border-accent",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    concept.isCurrent &&
-                      "bg-primary/5 border-primary shadow-sm",
-                    !onConceptSelect && "cursor-default",
-                    concept.masteryIncreased && "animate-flash-green"
+                    "w-full max-w-full p-3 rounded-lg border bg-primary/5 border-primary shadow-sm",
+                    currentConceptWithTopics.masteryIncreased && "animate-flash-green"
                   )}
                 >
-                  {/* Concept name and current indicator */}
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <span
-                      className={cn(
-                        "text-sm font-medium leading-tight",
-                        concept.isCurrent && "text-primary"
-                      )}
-                    >
-                      {concept.name}
+                  {/* Concept name */}
+                  <div className="flex items-start justify-between gap-2 mb-2 min-w-0">
+                    <span className="text-sm font-medium leading-tight text-primary min-w-0 break-words">
+                      {currentConceptWithTopics.name}
                     </span>
-                    {concept.isCurrent && (
-                      <ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" />
-                    )}
+                    <ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" />
                   </div>
 
                   {/* Mastery circular progress */}
@@ -442,7 +452,7 @@ export function ProgressSidebar({
                     <div
                       className={cn(
                         "relative h-10 w-10 shrink-0 transition-transform",
-                        concept.masteryIncreased && "animate-mastery-grow"
+                        currentConceptWithTopics.masteryIncreased && "animate-mastery-grow"
                       )}
                     >
                       <svg className="h-10 w-10 -rotate-90" viewBox="0 0 36 36">
@@ -461,67 +471,110 @@ export function ProgressSidebar({
                           fill="none"
                           className={cn(
                             "circle-progress-animated transition-colors duration-500",
-                            concept.mastery >= 0.8 ? "stroke-green-500" : "stroke-primary",
-                            concept.masteryIncreased && "animate-flash-green-stroke"
+                            currentConceptWithTopics.mastery >= 0.8 ? "stroke-green-500" : "stroke-primary",
+                            currentConceptWithTopics.masteryIncreased && "animate-flash-green-stroke"
                           )}
                           strokeWidth="3"
-                          strokeDasharray={`${concept.mastery * 100}, 100`}
+                          strokeDasharray={`${currentConceptWithTopics.mastery * 100}, 100`}
                           strokeLinecap="round"
                         />
                       </svg>
                       <div className={cn(
                         "absolute inset-0 flex items-center justify-center",
-                        concept.masteryIncreased && "animate-mastery-bounce"
+                        currentConceptWithTopics.masteryIncreased && "animate-mastery-bounce"
                       )}>
                         <span className="text-xs font-semibold">
-                          {Math.round(concept.mastery * 100)}
+                          {Math.round(currentConceptWithTopics.mastery * 100)}
                         </span>
                       </div>
                     </div>
 
                     <div className="flex-1 min-w-0">
                       {/* Topics mastered */}
-                      <div className="text-xs text-muted-foreground mb-1">
-                        {concept.topicsMastered}/{concept.totalTopics} topics
-                        mastered
+                      <div className="text-xs text-muted-foreground mb-1 break-words">
+                        {currentConceptWithTopics.topicsMastered}/{currentConceptWithTopics.totalTopics} topics mastered
                       </div>
 
                       {/* Progress bar */}
                       <Progress
                         value={
-                          (concept.topicsMastered / concept.totalTopics) * 100
+                          (currentConceptWithTopics.topicsMastered / currentConceptWithTopics.totalTopics) * 100
                         }
                         className={cn(
                           "h-1.5 transition-all duration-500",
-                          concept.masteryIncreased && "animate-mastery-bounce"
+                          currentConceptWithTopics.masteryIncreased && "animate-mastery-bounce"
                         )}
                       />
                     </div>
                   </div>
 
                   {/* Due flashcards badge */}
-                  {concept.dueFlashcards > 0 && (
+                  {currentConceptWithTopics.dueFlashcards > 0 && (
                     <div className="flex items-center gap-1.5">
                       <Clock className="h-3 w-3 text-accent" />
                       <span className="text-xs text-muted-foreground">
-                        {concept.dueFlashcards} flashcard
-                        {concept.dueFlashcards !== 1 ? "s" : ""} due
+                        {currentConceptWithTopics.dueFlashcards} flashcard
+                        {currentConceptWithTopics.dueFlashcards !== 1 ? "s" : ""} due
                       </span>
                     </div>
                   )}
-                </button>
-              ))}
-            </div>
+                </div>
+
+                {/* Topics List */}
+                <div className="space-y-2 w-full max-w-full">
+                  <h4 className="text-xs font-semibold text-muted-foreground">Topics</h4>
+                  <div className="space-y-2 w-full max-w-full">
+                    {currentConceptWithTopics.topicsWithProgress.map((topic) => (
+                      <div
+                        key={topic.name}
+                        className="relative overflow-hidden rounded-md text-xs w-full max-w-full"
+                      >
+                        {/* Background progress bar - color transitions from blue to green */}
+                        <div className="absolute inset-0 flex">
+                          <div
+                            className="transition-all duration-500"
+                            style={{
+                              width: `${topic.comprehension * 100}%`,
+                              backgroundColor: `rgb(${59 + (34 - 59) * topic.comprehension} ${130 + (197 - 130) * topic.comprehension} ${246 + (94 - 246) * topic.comprehension} / 0.2)`
+                            }}
+                          />
+                          <div className="flex-1 bg-muted/50" />
+                        </div>
+
+                        {/* Content */}
+                        <div className="relative flex items-center gap-2 p-2 min-w-0">
+                          {topic.isMastered ? (
+                            <CheckCircle2 className="h-3.5 w-3.5 text-green-500 shrink-0" />
+                          ) : topic.hasProgress ? (
+                            <Circle className="h-3.5 w-3.5 text-primary shrink-0" />
+                          ) : (
+                            <Circle className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                          )}
+                          <span className={cn(
+                            "flex-1 min-w-0 break-words",
+                            topic.isMastered && "text-green-700 dark:text-green-400 font-medium",
+                            !topic.hasProgress && "text-muted-foreground"
+                          )}>
+                            {topic.name}
+                          </span>
+                          <span className="text-[10px] text-muted-foreground shrink-0 ml-auto">
+                            {Math.round(topic.comprehension * 100)}%
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
               <Separator />
             </>
           )}
 
           {/* Phase Progress Timeline */}
-          <div className="space-y-3">
+          <div className="space-y-3 w-full max-w-full">
             <h3 className="text-sm font-semibold">Learning Journey</h3>
 
-            <div className="space-y-2">
+            <div className="space-y-2 w-full max-w-full">
               {PHASES.map((phase, index) => {
                 const currentPhase = progress.current_phase || "initialization";
                 const isCurrentPhase = currentPhase === phase.id;
@@ -530,7 +583,7 @@ export function ProgressSidebar({
                 const Icon = phase.icon;
 
                 return (
-                  <div key={phase.id} className="flex items-center gap-3">
+                  <div key={phase.id} className="flex items-center gap-3 w-full min-w-0">
                     {/* Phase icon/indicator */}
                     <div
                       className={cn(
@@ -552,10 +605,10 @@ export function ProgressSidebar({
                     </div>
 
                     {/* Phase label */}
-                    <div className="flex-1">
+                    <div className="flex-1 min-w-0">
                       <div
                         className={cn(
-                          "text-sm font-medium",
+                          "text-sm font-medium break-words",
                           isCurrentPhase && "text-primary",
                           isPastPhase && "text-foreground",
                           !isPastPhase &&
@@ -566,23 +619,11 @@ export function ProgressSidebar({
                         {phase.label}
                       </div>
                       {isCurrentPhase && (
-                        <div className="text-xs text-muted-foreground">
+                        <div className="text-xs text-muted-foreground break-words">
                           In progress
                         </div>
                       )}
                     </div>
-
-                    {/* Connector line */}
-                    {index < PHASES.length - 1 && (
-                      <div
-                        className={cn(
-                          "absolute left-[2.5rem] w-0.5 h-6 translate-y-8 transition-colors",
-                          isPastPhase
-                            ? "bg-primary"
-                            : "bg-muted-foreground/20"
-                        )}
-                      />
-                    )}
                   </div>
                 );
               })}

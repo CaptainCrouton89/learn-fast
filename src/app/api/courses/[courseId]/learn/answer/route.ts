@@ -2,8 +2,8 @@ import { followUpQuestionPrompts } from '@/ai/prompts/followUpQuestion';
 import { getDevUser, shouldBypassAuth } from "@/lib/auth/dev-auth";
 import { evaluateAnswerParallel } from "@/lib/learning/parallel-evaluator";
 import { checkPhaseTransition } from "@/lib/learning/phase-manager";
-import { autoSaveProgress } from "@/lib/learning/progress-tracker";
-import { getUnmasteredHighLevelTopics } from "@/lib/learning/question-selector";
+import { autoSaveProgress, initializeConceptTopics } from "@/lib/learning/progress-tracker";
+import { selectNextQuestion, type RecentAnswerContext } from "@/lib/learning/question-selector";
 import { recordFlashcardAttempt } from "@/lib/learning/sm2-scheduler";
 import type { CourseProgress } from "@/types/course";
 import { CourseJSONSchema } from "@/types/course";
@@ -141,7 +141,7 @@ export async function POST(
       async start(controller) {
         try {
           let feedbackText = '';
-          let scoreResult: { comprehension: number; targetTopic?: string } | null = null;
+          let scoreResult: { comprehension: number } | null = null;
           let textStreamComplete = false;
           let scoreComplete = false;
 
@@ -197,12 +197,20 @@ export async function POST(
           // ============================================================
           // scoreResult is guaranteed to be set by scoreTask (error handler sets default)
           const comprehension = scoreResult!.comprehension;
-          const targetTopic = scoreResult!.targetTopic;
+          const targetTopic = questionData.targetTopic;
 
-          // STRICT: targetTopic is REQUIRED for all questions except background-knowledge
-          // For background-knowledge, we use targetBackgroundTerm instead
-          if (!targetTopic && questionData.questionType !== 'background-knowledge') {
-            throw new Error('targetTopic missing from score result. AI evaluation must provide targetTopic.');
+          // STRICT: Validate required fields based on question type
+          // - background-knowledge: targetBackgroundTerm
+          // - flashcard: targetItem
+          // - concept/elaboration/connection: targetTopic
+          if (questionData.questionType === 'background-knowledge' && !questionData.targetBackgroundTerm) {
+            throw new Error('targetBackgroundTerm required for background-knowledge questions');
+          }
+          if (questionData.questionType === 'flashcard' && !questionData.targetItem) {
+            throw new Error('targetItem required for flashcard questions');
+          }
+          if (!targetTopic && questionData.questionType !== 'background-knowledge' && questionData.questionType !== 'flashcard') {
+            throw new Error('targetTopic missing from questionData. Question must specify which topic it addresses.');
           }
 
           try {
@@ -259,13 +267,40 @@ export async function POST(
                 .update(updateData)
                 .eq("course_id", courseId)
                 .eq("user_id", user.id);
+
+              // If transitioning to concept-learning, initialize all topics
+              if (transitionCheck.nextPhase === 'concept-learning' && transitionCheck.nextConcept) {
+                const nextConceptData = courseData.concepts.find(
+                  (c) => c.name === transitionCheck.nextConcept
+                );
+
+                if (nextConceptData) {
+                  await initializeConceptTopics({
+                    userId: user.id,
+                    courseId,
+                    conceptName: transitionCheck.nextConcept,
+                    topicNames: nextConceptData['high-level'],
+                  });
+                }
+              }
             }
 
             // Update conversation history in session_memory
-            // For background-knowledge, use targetBackgroundTerm; for concept questions, use targetTopic
-            const questionMetadata = questionData.questionType === 'background-knowledge'
-              ? { targetBackgroundTerm: questionData.targetBackgroundTerm }
-              : { targetTopic };
+            // Different question types use different metadata fields
+            let questionMetadata;
+            if (questionData.questionType === 'background-knowledge') {
+              questionMetadata = {
+                targetBackgroundTerm: questionData.targetBackgroundTerm,
+                backgroundType: questionData.backgroundType
+              };
+            } else if (questionData.questionType === 'flashcard') {
+              questionMetadata = {
+                targetItem: questionData.targetItem,
+                concept
+              };
+            } else {
+              questionMetadata = { targetTopic, concept };
+            }
 
             const updatedMessages = [
               ...conversationHistory,
@@ -288,33 +323,63 @@ export async function POST(
             // ============================================================
             // PHASE 5: Generate follow-up question (new AI call)
             // ============================================================
-            try {
-              // Get unmastered topics for concept-learning phase
-              const conceptProgress = progress.concepts_progress?.[concept];
-              // Mastered topics are those with currentComprehension >= 0.8
-              const masteredTopics = conceptProgress
-                ? Object.values(conceptProgress.topicProgress)
-                    .filter(tp => tp.currentComprehension >= 0.8)
-                    .map(tp => tp.topicName)
-                : [];
-              const unmasteredTopics = currentConcept?.["high-level"]?.filter(
-                (topic) => !masteredTopics.includes(topic)
-              ) || [];
+            // Calculate effective phase: use new phase if transition occurred, otherwise current phase
+            const effectivePhase = transitionCheck?.shouldTransition
+              ? transitionCheck.nextPhase!
+              : progress.current_phase;
 
-              // Select appropriate prompt based on phase
+            try {
+
+              // Select appropriate prompt based on effective phase
               let questionSystemPrompt: string;
+              let newTargetTopic: string | undefined;
+              let newTargetTerm: string | undefined;
+              let newBackgroundType: 'vocabulary' | 'concept' | undefined;
+              let newTargetItem: string | undefined;
               const userLevel = 'Some - I know the basics'; // TODO: Get from user profile
 
-              switch (phase) {
+              switch (effectivePhase) {
                 case 'initialization':
                 case 'background-knowledge': {
-                  // Background knowledge follow-up
-                  if (!questionData.targetBackgroundTerm || !questionData.backgroundType) {
-                    throw new Error('targetBackgroundTerm and backgroundType required for background-knowledge phase');
+                  // Fetch fresh progress data after database operations for accurate term selection
+                  const { data: freshProgress } = await supabase
+                    .from("course_progress")
+                    .select("*")
+                    .eq("course_id", courseId)
+                    .eq("user_id", user.id)
+                    .single();
+
+                  if (!freshProgress) {
+                    throw new Error('Failed to fetch updated progress');
                   }
+
+                  // Use centralized topic selection logic
+                  const recentAnswerContext: RecentAnswerContext = {
+                    score: comprehension,
+                    sessionMemory: updatedMessages
+                  };
+
+                  const questionResult = await selectNextQuestion(
+                    freshProgress as unknown as CourseProgress,
+                    courseData,
+                    'Some - I know the basics', // depth
+                    'Some - I know the basics', // existingUnderstanding
+                    '30min', // timeAvailable
+                    [], // recentContext (we're using sessionMemory in recentAnswer instead)
+                    recentAnswerContext
+                  );
+
+                  // Extract the new target term from centralized selection
+                  newTargetTerm = questionResult.targetBackgroundTerm;
+                  newBackgroundType = questionResult.backgroundType;
+
+                  if (!newTargetTerm || !newBackgroundType) {
+                    throw new Error('Centralized selection did not return background knowledge term');
+                  }
+
                   questionSystemPrompt = followUpQuestionPrompts.backgroundKnowledge(
-                    questionData.targetBackgroundTerm,
-                    questionData.backgroundType,
+                    newTargetTerm,
+                    newBackgroundType,
                     course.name,
                     comprehension,
                     userLevel,
@@ -324,11 +389,46 @@ export async function POST(
                 }
 
                 case 'high-level': {
-                  // Calculate unmastered topics for follow-up
-                  const unmasteredHighLevel = getUnmasteredHighLevelTopics(
-                    progress.concepts_progress || {},
-                    courseData.concepts
+                  // Fetch fresh progress data after database operations for accurate topic selection
+                  const { data: freshProgress } = await supabase
+                    .from("course_progress")
+                    .select("*")
+                    .eq("course_id", courseId)
+                    .eq("user_id", user.id)
+                    .single();
+
+                  if (!freshProgress) {
+                    throw new Error('Failed to fetch updated progress');
+                  }
+
+                  // Use centralized topic selection logic
+                  const recentAnswerContext: RecentAnswerContext = {
+                    concept,
+                    score: comprehension,
+                    sessionMemory: updatedMessages
+                  };
+
+                  const questionResult = await selectNextQuestion(
+                    freshProgress as unknown as CourseProgress,
+                    courseData,
+                    'Some - I know the basics', // depth
+                    'Some - I know the basics', // existingUnderstanding
+                    '30min', // timeAvailable
+                    [], // recentContext (we're using sessionMemory in recentAnswer instead)
+                    recentAnswerContext
                   );
+
+                  // Extract the new target topic from centralized selection
+                  newTargetTopic = questionResult.targetTopic;
+
+                  // Calculate unmastered high-level topics for the prompt
+                  const freshProgressTyped = freshProgress as unknown as CourseProgress;
+                  const conceptProgress = freshProgressTyped.concepts_progress?.[concept];
+                  const unmasteredHighLevel = conceptProgress?.topicProgress
+                    ? Object.entries(conceptProgress.topicProgress)
+                        .filter(([, topicProg]: [string, any]) => topicProg.currentComprehension < 0.8)
+                        .map(([topicName]) => topicName)
+                    : [];
 
                   questionSystemPrompt = followUpQuestionPrompts.highLevel(
                     course.name,
@@ -341,7 +441,51 @@ export async function POST(
                   break;
                 }
 
-                case 'concept-learning':
+                case 'concept-learning': {
+                  // Fetch fresh progress data after database operations for accurate topic selection
+                  const { data: freshProgress } = await supabase
+                    .from("course_progress")
+                    .select("*")
+                    .eq("course_id", courseId)
+                    .eq("user_id", user.id)
+                    .single();
+
+                  if (!freshProgress) {
+                    throw new Error('Failed to fetch updated progress');
+                  }
+
+                  // Use centralized topic selection logic via generateConceptQuestion
+                  // This will give us the correct target topic using the same algorithm
+                  const recentAnswerContext: RecentAnswerContext = {
+                    concept,
+                    topic: targetTopic,
+                    score: comprehension,
+                    sessionMemory: updatedMessages
+                  };
+
+                  const questionResult = await selectNextQuestion(
+                    freshProgress as unknown as CourseProgress,
+                    courseData,
+                    'Some - I know the basics', // depth
+                    'Some - I know the basics', // existingUnderstanding
+                    '30min', // timeAvailable
+                    [], // recentContext (we're using sessionMemory in recentAnswer instead)
+                    recentAnswerContext
+                  );
+
+                  // Extract the target topic from centralized selection
+                  newTargetTopic = questionResult.targetTopic;
+
+                  // Get unmastered topics for the prompt (but use centralized target selection)
+                  const freshProgressTyped = freshProgress as unknown as CourseProgress;
+                  const conceptProgress = freshProgressTyped.concepts_progress?.[concept];
+                  const unmasteredTopics = conceptProgress?.topicProgress
+                    ? Object.entries(conceptProgress.topicProgress)
+                        .filter(([, topicProg]: [string, any]) => topicProg.currentComprehension < 0.8)
+                        .sort((a: [string, any], b: [string, any]) => a[1].currentComprehension - b[1].currentComprehension)
+                        .map(([topicName]) => topicName)
+                    : [];
+
                   questionSystemPrompt = followUpQuestionPrompts.conceptLearning(
                     concept,
                     currentConcept?.["high-level"] || [],
@@ -351,8 +495,45 @@ export async function POST(
                     updatedMessages
                   );
                   break;
+                }
 
-                case 'memorization':
+                case 'memorization': {
+                  // Fetch fresh progress data after database operations for accurate item selection
+                  const { data: freshProgress } = await supabase
+                    .from("course_progress")
+                    .select("*")
+                    .eq("course_id", courseId)
+                    .eq("user_id", user.id)
+                    .single();
+
+                  if (!freshProgress) {
+                    throw new Error('Failed to fetch updated progress');
+                  }
+
+                  // Use centralized item selection logic
+                  const recentAnswerContext: RecentAnswerContext = {
+                    concept,
+                    score: comprehension,
+                    sessionMemory: updatedMessages
+                  };
+
+                  const questionResult = await selectNextQuestion(
+                    freshProgress as unknown as CourseProgress,
+                    courseData,
+                    'Some - I know the basics', // depth
+                    'Some - I know the basics', // existingUnderstanding
+                    '30min', // timeAvailable
+                    [], // recentContext (we're using sessionMemory in recentAnswer instead)
+                    recentAnswerContext
+                  );
+
+                  // Extract the new target item from centralized selection
+                  newTargetItem = questionResult.targetItem;
+
+                  if (!newTargetItem) {
+                    throw new Error('Centralized selection did not return memorization item');
+                  }
+
                   questionSystemPrompt = followUpQuestionPrompts.memorization(
                     concept,
                     currentConcept?.memorize.fields || [],
@@ -361,6 +542,7 @@ export async function POST(
                     updatedMessages
                   );
                   break;
+                }
 
                 default:
                   throw new Error(`Unsupported phase: ${phase}`);
@@ -390,10 +572,23 @@ export async function POST(
               // ============================================================
               // Save follow-up question to session_memory
               // ============================================================
-              // For background-knowledge follow-up, use targetBackgroundTerm; for concept questions, use targetTopic
-              const followUpMetadata = phase === 'initialization' || phase === 'background-knowledge'
-                ? { targetBackgroundTerm: questionData.targetBackgroundTerm }
-                : { targetTopic };
+              // Each phase uses different metadata for follow-up questions
+              let followUpMetadata;
+              if (effectivePhase === 'initialization' || effectivePhase === 'background-knowledge') {
+                followUpMetadata = {
+                  targetBackgroundTerm: newTargetTerm!,
+                  backgroundType: newBackgroundType!
+                };
+              } else if (effectivePhase === 'memorization') {
+                // Memorization follow-ups are flashcards
+                followUpMetadata = {
+                  targetItem: newTargetItem!,
+                  concept
+                };
+              } else {
+                // Concept-learning, high-level, etc.
+                followUpMetadata = { targetTopic: newTargetTopic!, concept };
+              }
 
               const finalMessages = [
                 ...updatedMessages,
@@ -428,22 +623,30 @@ export async function POST(
                 .single();
 
               // Build complete QuestionData object for frontend
-              const followUpQuestionData = phase === 'initialization' || phase === 'background-knowledge'
+              const followUpQuestionData = effectivePhase === 'initialization' || effectivePhase === 'background-knowledge'
                 ? {
                     question: followUpQuestionText,
                     questionType: 'background-knowledge' as const,
-                    targetBackgroundTerm: questionData.targetBackgroundTerm,
-                    backgroundType: questionData.backgroundType,
+                    targetBackgroundTerm: newTargetTerm!,
+                    backgroundType: newBackgroundType!,
+                  }
+                : effectivePhase === 'memorization'
+                ? {
+                    question: followUpQuestionText,
+                    questionType: 'flashcard' as const,
+                    targetItem: newTargetItem!,
+                    concept,
                   }
                 : {
                     question: followUpQuestionText,
                     questionType: 'concept' as const,
                     concept: concept,
-                    targetTopic: targetTopic,
+                    targetTopic: newTargetTopic!,
                   };
 
               const metadataChunk = `data: ${JSON.stringify({
                 type: 'metadata',
+                phase: effectivePhase,
                 transitioned: transitionCheck.shouldTransition,
                 newPhase: transitionCheck.nextPhase,
                 transitionReason: transitionCheck.reason,
@@ -457,6 +660,7 @@ export async function POST(
               // Send metadata with error flag, don't fail entire request
               const metadataChunk = `data: ${JSON.stringify({
                 type: 'metadata',
+                phase: effectivePhase,
                 error: 'Failed to generate follow-up question',
                 transitioned: transitionCheck.shouldTransition,
                 newPhase: transitionCheck.nextPhase,

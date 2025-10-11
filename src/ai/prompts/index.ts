@@ -4,6 +4,7 @@ export * from './conceptDetail';
 export * from './conceptLearning';
 export * from './connection';
 export * from './course';
+export * from './drawing-connections-prompts';
 export * from './followUpQuestion';
 export * from './learningGoalSuggestion';
 export * from './memorization/connectionQuestion';

@@ -4,7 +4,7 @@
  */
 
 import { createClient } from '@/utils/supabase/server';
-import { getDevUserId } from '@/lib/auth/dev-auth';
+import { getDevUser, shouldBypassAuth } from '@/lib/auth/dev-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 
@@ -21,10 +21,21 @@ export async function POST(
     const { courseId } = await context.params;
     const supabase = await createClient();
 
-    // Get user ID (dev mode or auth)
-    const userId = await getDevUserId(supabase);
-    if (!userId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    // Check authentication
+    let user;
+
+    if (shouldBypassAuth()) {
+      user = getDevUser();
+    } else {
+      const {
+        data: { user: authUser },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError || !authUser) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      user = authUser;
     }
 
     // Parse request body
@@ -36,7 +47,7 @@ export async function POST(
       .from('course_progress')
       .select('*')
       .eq('course_id', courseId)
-      .eq('user_id', userId)
+      .eq('user_id', user.id)
       .single();
 
     if (progressError || !progress) {
@@ -57,7 +68,7 @@ export async function POST(
     const courseData = course.course_data as any;
 
     // Mark current phase as complete based on phase type
-    let updatedProgress = { ...progress };
+    let updatedProgress = { ...progress } as any;
 
     switch (currentPhase) {
       case 'initialization':
@@ -152,7 +163,7 @@ export async function POST(
         last_accessed_at: new Date().toISOString(),
       })
       .eq('course_id', courseId)
-      .eq('user_id', userId)
+      .eq('user_id', user.id)
       .select()
       .single();
 

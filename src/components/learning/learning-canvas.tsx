@@ -8,7 +8,7 @@ import { Loader2, AlertCircle } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import type { QuestionData, EvaluationData } from "@/lib/learning/types";
 import type { ConceptProgressTracking } from "@/types/course";
-import { useCourseMetadata, useCourseProgress } from "@/lib/swr/hooks";
+import { useCourseMetadata, useCourseProgress, useNextQuestion } from "@/lib/swr/hooks";
 
 interface LearningCanvasProps {
   courseId: string;
@@ -133,6 +133,10 @@ export function LearningCanvas({
   const [isInitialized, setIsInitialized] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [currentQuestion, setCurrentQuestion] = useState<QuestionData | null>(null);
+  const [shouldFetchQuestion, setShouldFetchQuestion] = useState(false);
+
+  // SWR hook for question fetching (prevents React Strict Mode double-firing)
+  const { question: nextQuestion, isLoading: isLoadingQuestion, isError: questionError, mutate: mutateQuestion } = useNextQuestion(courseId, shouldFetchQuestion);
 
   // ============================================================================
   // Initialize: Load conversation history
@@ -209,9 +213,9 @@ export function LearningCanvas({
         }
       }
 
-      // If no pending question in history, fetch a new question
-      console.log('[LearningCanvas] No pending question found, fetching new one');
-      await loadNextQuestion();
+      // If no pending question in history, trigger SWR fetch
+      console.log('[LearningCanvas] No pending question found, triggering SWR fetch');
+      setShouldFetchQuestion(true);
       setIsInitialized(true);
     } catch (err) {
       setError(err instanceof Error ? err : new Error("Failed to initialize conversation"));
@@ -220,26 +224,25 @@ export function LearningCanvas({
   }
 
   // ============================================================================
-  // Load Next Question
+  // Handle SWR Question Response
   // ============================================================================
 
-  async function loadNextQuestion() {
-    try {
-      const response = await fetch(`/api/courses/${courseId}/learn/question`, {
-        method: "GET",
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to load question");
-      }
-
-      const questionData: QuestionData = await response.json();
+  useEffect(() => {
+    if (nextQuestion && !isLoadingQuestion) {
+      console.log('[LearningCanvas] Received question from SWR:', nextQuestion);
+      const questionData: QuestionData = nextQuestion as QuestionData;
       addQuestionMessage(questionData);
       setCurrentQuestion(questionData);
-    } catch (err) {
-      setError(err instanceof Error ? err : new Error("Failed to load question"));
+      setShouldFetchQuestion(false); // Reset fetch trigger
     }
-  }
+  }, [nextQuestion, isLoadingQuestion]);
+
+  useEffect(() => {
+    if (questionError) {
+      setError(new Error("Failed to load question"));
+      setShouldFetchQuestion(false);
+    }
+  }, [questionError]);
 
   // ============================================================================
   // Submit Answer
