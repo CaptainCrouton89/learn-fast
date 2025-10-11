@@ -101,9 +101,10 @@ export async function POST(
       );
     }
 
-    if (!concept) {
+    // Validate concept is present for non-background-knowledge questions
+    if (!concept && questionData.questionType !== 'background-knowledge') {
       return NextResponse.json(
-        { error: "Missing concept - this is required for progress tracking" },
+        { error: "Missing concept - required for all question types except background-knowledge" },
         { status: 400 }
       );
     }
@@ -127,6 +128,8 @@ export async function POST(
       conceptName: concept,
       topics: currentConcept?.["high-level"],
       fields: currentConcept?.memorize.fields,
+      targetBackgroundTerm: questionData.targetBackgroundTerm,
+      backgroundType: questionData.backgroundType,
       conversationHistory,
     });
 
@@ -196,8 +199,9 @@ export async function POST(
           const comprehension = scoreResult!.comprehension;
           const targetTopic = scoreResult!.targetTopic;
 
-          // STRICT: targetTopic is REQUIRED for all questions
-          if (!targetTopic) {
+          // STRICT: targetTopic is REQUIRED for all questions except background-knowledge
+          // For background-knowledge, we use targetBackgroundTerm instead
+          if (!targetTopic && questionData.questionType !== 'background-knowledge') {
             throw new Error('targetTopic missing from score result. AI evaluation must provide targetTopic.');
           }
 
@@ -211,6 +215,8 @@ export async function POST(
               comprehension,
               targetTopic,
               targetItem: questionData.targetItem,
+              targetBackgroundTerm: questionData.targetBackgroundTerm,
+              backgroundType: questionData.backgroundType,
               question: questionData.question,
               userAnswer,
               aiResponse: feedbackText,
@@ -239,20 +245,32 @@ export async function POST(
 
             // If phase transition, update database
             if (transitionCheck.shouldTransition && transitionCheck.nextPhase) {
+              const updateData: { current_phase: string; current_concept?: string } = {
+                current_phase: transitionCheck.nextPhase,
+              };
+
+              // If transitioning to concept-learning, set the current_concept
+              if (transitionCheck.nextConcept) {
+                updateData.current_concept = transitionCheck.nextConcept;
+              }
+
               await supabase
                 .from("course_progress")
-                .update({
-                  current_phase: transitionCheck.nextPhase,
-                })
+                .update(updateData)
                 .eq("course_id", courseId)
                 .eq("user_id", user.id);
             }
 
             // Update conversation history in session_memory
+            // For background-knowledge, use targetBackgroundTerm; for concept questions, use targetTopic
+            const questionMetadata = questionData.questionType === 'background-knowledge'
+              ? { targetBackgroundTerm: questionData.targetBackgroundTerm }
+              : { targetTopic };
+
             const updatedMessages = [
               ...conversationHistory,
-              { role: "assistant" as const, content: questionData.question, targetTopic, messageType: "question" as const },
-              { role: "user" as const, content: userAnswer, targetTopic, messageType: "answer" as const },
+              { role: "assistant" as const, content: questionData.question, ...questionMetadata, messageType: "question" as const },
+              { role: "user" as const, content: userAnswer, ...questionMetadata, messageType: "answer" as const },
               { role: "assistant" as const, content: feedbackText, messageType: "feedback" as const },
             ];
 
@@ -289,6 +307,22 @@ export async function POST(
 
               switch (phase) {
                 case 'initialization':
+                case 'background-knowledge': {
+                  // Background knowledge follow-up
+                  if (!questionData.targetBackgroundTerm || !questionData.backgroundType) {
+                    throw new Error('targetBackgroundTerm and backgroundType required for background-knowledge phase');
+                  }
+                  questionSystemPrompt = followUpQuestionPrompts.backgroundKnowledge(
+                    questionData.targetBackgroundTerm,
+                    questionData.backgroundType,
+                    course.name,
+                    comprehension,
+                    userLevel,
+                    updatedMessages
+                  );
+                  break;
+                }
+
                 case 'high-level': {
                   // Calculate unmastered topics for follow-up
                   const unmasteredHighLevel = getUnmasteredHighLevelTopics(
@@ -343,7 +377,9 @@ export async function POST(
                 ],
               });
 
+              let followUpQuestionText = '';
               for await (const chunk of questionResult.textStream) {
+                followUpQuestionText += chunk;
                 const questionChunk = `data: ${JSON.stringify({
                   type: 'question-delta',
                   content: chunk
@@ -352,15 +388,59 @@ export async function POST(
               }
 
               // ============================================================
+              // Save follow-up question to session_memory
+              // ============================================================
+              // For background-knowledge follow-up, use targetBackgroundTerm; for concept questions, use targetTopic
+              const followUpMetadata = phase === 'initialization' || phase === 'background-knowledge'
+                ? { targetBackgroundTerm: questionData.targetBackgroundTerm }
+                : { targetTopic };
+
+              const finalMessages = [
+                ...updatedMessages,
+                {
+                  role: "assistant" as const,
+                  content: followUpQuestionText,
+                  ...followUpMetadata,
+                  messageType: "question" as const
+                },
+              ];
+
+              await supabase
+                .from("course_progress")
+                .update({
+                  session_memory: {
+                    ...progress.session_memory,
+                    messages: finalMessages,
+                  } as never, // Type assertion to handle Supabase Json type
+                })
+                .eq("course_id", courseId)
+                .eq("user_id", user.id);
+
+              // ============================================================
               // PHASE 6: Send completion metadata with updated progress
               // ============================================================
               // Fetch updated progress to send to client for real-time sync
               const { data: updatedProgress } = await supabase
                 .from("course_progress")
-                .select("concepts_progress, current_concept, current_phase")
+                .select("concepts_progress, current_concept, current_phase, background_knowledge_progress")
                 .eq("course_id", courseId)
                 .eq("user_id", user.id)
                 .single();
+
+              // Build complete QuestionData object for frontend
+              const followUpQuestionData = phase === 'initialization' || phase === 'background-knowledge'
+                ? {
+                    question: followUpQuestionText,
+                    questionType: 'background-knowledge' as const,
+                    targetBackgroundTerm: questionData.targetBackgroundTerm,
+                    backgroundType: questionData.backgroundType,
+                  }
+                : {
+                    question: followUpQuestionText,
+                    questionType: 'concept' as const,
+                    concept: concept,
+                    targetTopic: targetTopic,
+                  };
 
               const metadataChunk = `data: ${JSON.stringify({
                 type: 'metadata',
@@ -368,6 +448,7 @@ export async function POST(
                 newPhase: transitionCheck.nextPhase,
                 transitionReason: transitionCheck.reason,
                 updatedProgress: updatedProgress || undefined,
+                questionData: followUpQuestionData,
               })}\n\n`;
               controller.enqueue(encoder.encode(metadataChunk));
 

@@ -81,6 +81,32 @@ export async function GET(
     const sessionMemory = progress.session_memory?.messages || [];
     const recentContext = sessionMemory.slice(-6);
 
+    // Check if last message in session_memory is an unanswered question
+    if (sessionMemory.length > 0) {
+      const lastMessage = sessionMemory[sessionMemory.length - 1];
+
+      // If last message is from assistant, it's an unanswered question - return it
+      if (lastMessage.role === 'assistant' && lastMessage.messageType === 'question') {
+        // Reconstruct QuestionData from stored message
+        const restoredQuestion = {
+          question: lastMessage.content,
+          questionType: lastMessage.targetBackgroundTerm
+            ? ('background-knowledge' as const)
+            : ('concept' as const),
+          ...(lastMessage.targetBackgroundTerm && {
+            targetBackgroundTerm: lastMessage.targetBackgroundTerm,
+            backgroundType: 'definition' as const
+          }),
+          ...(lastMessage.targetTopic && {
+            targetTopic: lastMessage.targetTopic,
+            concept: lastMessage.concept || progress.current_concept || undefined
+          })
+        };
+
+        return NextResponse.json(restoredQuestion);
+      }
+    }
+
     // Select next question using algorithm with user preferences
     const question = await selectNextQuestion(
       progress,
@@ -91,17 +117,38 @@ export async function GET(
       recentContext
     );
 
-    // Update current_concept in database if the question includes a concept
-    // This ensures the answer endpoint knows which concept to track progress for
+    // Save generated question to session_memory with appropriate metadata
+    // Background-knowledge questions use targetBackgroundTerm, concept questions use targetTopic + concept
+    const questionMetadata = question.questionType === 'background-knowledge'
+      ? { targetBackgroundTerm: question.targetBackgroundTerm }
+      : { targetTopic: question.targetTopic, concept: question.concept };
+
+    const updatedMessages = [
+      ...sessionMemory,
+      {
+        role: "assistant" as const,
+        content: question.question,
+        ...questionMetadata,
+        messageType: "question" as const
+      }
+    ];
+
+    // Update current_concept and session_memory in database
+    const updateData: { current_concept?: string; session_memory: { messages: typeof updatedMessages } } = {
+      session_memory: {
+        messages: updatedMessages,
+      }
+    };
+
     if (question.concept && question.concept !== progress.current_concept) {
-      await supabase
-        .from("course_progress")
-        .update({
-          current_concept: question.concept,
-        })
-        .eq("course_id", courseId)
-        .eq("user_id", user.id);
+      updateData.current_concept = question.concept;
     }
+
+    await supabase
+      .from("course_progress")
+      .update(updateData as never)
+      .eq("course_id", courseId)
+      .eq("user_id", user.id);
 
     return NextResponse.json(question);
   } catch (error) {
