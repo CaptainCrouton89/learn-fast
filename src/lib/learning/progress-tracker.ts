@@ -226,8 +226,10 @@ export async function autoSaveProgress(params: {
     throw new Error('Invalid session_memory.messages format - expected array. Delete and recreate progress.');
   }
 
-  // targetTopic is REQUIRED for concept/high-level questions
-  // targetBackgroundTerm is REQUIRED for background-knowledge questions
+  // Each question type requires different metadata fields
+  // - background-knowledge: targetBackgroundTerm + backgroundType
+  // - flashcard: targetItem
+  // - concept/high-level: targetTopic
   if (questionType === 'background-knowledge') {
     if (!targetBackgroundTerm) {
       throw new Error('targetBackgroundTerm is required for background-knowledge questions');
@@ -236,13 +238,21 @@ export async function autoSaveProgress(params: {
       { role: 'assistant', content: question, targetBackgroundTerm, backgroundType, messageType: 'question' },
       { role: 'user', content: userAnswer, targetBackgroundTerm, backgroundType, messageType: 'answer' }
     );
-  } else {
-    if (!targetTopic) {
-      throw new Error('targetTopic is required for progress tracking (except background-knowledge questions)');
+  } else if (questionType === 'flashcard') {
+    if (!targetItem) {
+      throw new Error('targetItem is required for flashcard questions');
     }
     sessionMemory.messages.push(
-      { role: 'assistant', content: question, targetTopic, messageType: 'question' },
-      { role: 'user', content: userAnswer, targetTopic, messageType: 'answer' }
+      { role: 'assistant', content: question, targetItem, concept: conceptName, messageType: 'question' },
+      { role: 'user', content: userAnswer, targetItem, concept: conceptName, messageType: 'answer' }
+    );
+  } else {
+    if (!targetTopic) {
+      throw new Error('targetTopic is required for concept/high-level questions');
+    }
+    sessionMemory.messages.push(
+      { role: 'assistant', content: question, targetTopic, concept: conceptName, messageType: 'question' },
+      { role: 'user', content: userAnswer, targetTopic, concept: conceptName, messageType: 'answer' }
     );
   }
 
@@ -302,6 +312,136 @@ function calculateAccuracy(scores: number[]): number {
   if (scores.length === 0) return 0;
   const successCount = scores.filter((s) => s >= 0.8).length;
   return (successCount / scores.length) * 100;
+}
+
+/**
+ * Initialize all topics for a concept when first starting concept-learning phase
+ * This ensures ALL topics are tracked from the start, not just those that have been answered
+ */
+export async function initializeConceptTopics(params: {
+  userId: string;
+  courseId: string;
+  conceptName: string;
+  topicNames: string[];
+}): Promise<void> {
+  const supabase = await createClient();
+  const { userId, courseId, conceptName, topicNames } = params;
+
+  // Load current progress
+  const { data: progress, error: progressError } = await supabase
+    .from('course_progress')
+    .select('*')
+    .eq('course_id', courseId)
+    .eq('user_id', userId)
+    .single();
+
+  if (progressError || !progress) {
+    throw new Error('Progress not found');
+  }
+
+  const typedProgress = progress as unknown as CourseProgress;
+  const conceptsProgress = typedProgress.concepts_progress || {};
+
+  // Initialize concept if it doesn't exist
+  if (!conceptsProgress[conceptName]) {
+    conceptsProgress[conceptName] = {
+      conceptName,
+      itemsProgress: {},
+      topicProgress: {},
+      specialQuestionsAsked: [],
+      globalPositionCounter: 0,
+    };
+  }
+
+  const conceptProgress = conceptsProgress[conceptName];
+
+  // Initialize all topics with 0.0 comprehension and empty attempts
+  topicNames.forEach(topicName => {
+    if (!conceptProgress.topicProgress[topicName]) {
+      conceptProgress.topicProgress[topicName] = {
+        topicName,
+        currentComprehension: 0,
+        attempts: [],
+      };
+    }
+  });
+
+  // Save to database
+  const { error: updateError } = await supabase
+    .from('course_progress')
+    .update({
+      concepts_progress: conceptsProgress as unknown as Json,
+    })
+    .eq('course_id', courseId)
+    .eq('user_id', userId);
+
+  if (updateError) {
+    throw new Error(`Failed to initialize concept topics: ${updateError.message}`);
+  }
+}
+
+/**
+ * Initialize all flashcard items for a concept when entering memorization phase
+ * This ensures ALL items are tracked from the start with SM-2 scheduling
+ */
+export async function initializeConceptItems(params: {
+  userId: string;
+  courseId: string;
+  conceptName: string;
+  itemNames: string[];
+}): Promise<void> {
+  const supabase = await createClient();
+  const { userId, courseId, conceptName, itemNames } = params;
+
+  // Load current progress
+  const { data: progress, error: progressError } = await supabase
+    .from('course_progress')
+    .select('*')
+    .eq('course_id', courseId)
+    .eq('user_id', userId)
+    .single();
+
+  if (progressError || !progress) {
+    throw new Error('Progress not found');
+  }
+
+  const typedProgress = progress as unknown as CourseProgress;
+  const conceptsProgress = typedProgress.concepts_progress || {};
+
+  // Ensure concept exists
+  if (!conceptsProgress[conceptName]) {
+    throw new Error(`Concept "${conceptName}" not found in progress. Must initialize topics first.`);
+  }
+
+  const conceptProgress = conceptsProgress[conceptName];
+
+  // Initialize all items with SM-2 defaults
+  itemNames.forEach(itemName => {
+    if (!conceptProgress.itemsProgress[itemName]) {
+      conceptProgress.itemsProgress[itemName] = {
+        itemName,
+        easeFactor: 2.5,
+        interval: 0,
+        lastReviewPosition: 0,
+        nextDuePosition: 0,
+        successCount: 0,
+        attempts: [],
+      };
+    }
+  });
+
+  // Save to database
+  const { error: updateError } = await supabase
+    .from('course_progress')
+    .update({
+      concepts_progress: conceptsProgress as unknown as Json,
+    })
+    .eq('course_id', courseId)
+    .eq('user_id', userId);
+
+  if (updateError) {
+    throw new Error(`Failed to initialize concept items: ${updateError.message}`);
+  }
 }
 
 /**

@@ -13,7 +13,6 @@ import { z } from 'zod';
 // Schema for parallel score generation
 const ScoreSchema = z.object({
   comprehension: z.number().min(0).max(1).describe('Comprehension score from 0 (no understanding) to 1 (complete mastery)'),
-  targetTopic: z.string().optional().describe('Specific topic being evaluated (for concept-learning phase)'),
 });
 
 /**
@@ -21,7 +20,7 @@ const ScoreSchema = z.object({
  */
 export interface ParallelEvaluation {
   textStream: AsyncIterable<string>;
-  scorePromise: Promise<{ comprehension: number; targetTopic?: string }>;
+  scorePromise: Promise<{ comprehension: number }>;
 }
 
 /**
@@ -54,18 +53,17 @@ export async function evaluateAnswerParallel(params: {
 }): Promise<ParallelEvaluation> {
   const { question, userAnswer, phase, courseName, conceptName, topics, fields, targetBackgroundTerm, backgroundType, conversationHistory } = params;
 
-  // Select appropriate evaluation prompts (separate for feedback and scoring)
-  const systemPromptFeedback = getEvaluationPrompt(phase, courseName, conceptName, topics, fields, targetBackgroundTerm, backgroundType, false); // Feedback only
-  const systemPromptScore = getEvaluationPrompt(phase, courseName, conceptName, topics, fields, targetBackgroundTerm, backgroundType, true); // With topic identification
+  // Select appropriate evaluation prompts (same for both feedback and scoring now)
+  const systemPrompt = getEvaluationPrompt(phase, courseName, conceptName, topics, fields, targetBackgroundTerm, backgroundType);
 
-  // Build messages array for feedback streaming (no topic identification)
+  // Build messages array for feedback streaming
   const feedbackMessages: Array<{
     role: "system" | "user" | "assistant";
     content: string;
   }> = [
     {
       role: "system",
-      content: `${systemPromptFeedback}
+      content: `${systemPrompt}
 
 <critical-instruction>
 Provide ONLY the feedback text in your response. DO NOT include the comprehension score, metadata, or topic names in your text - those will be calculated separately. Focus purely on educational feedback.
@@ -73,14 +71,14 @@ Provide ONLY the feedback text in your response. DO NOT include the comprehensio
     },
   ];
 
-  // Build messages array for score generation (with topic identification)
+  // Build messages array for score generation
   const scoreMessages: Array<{
     role: "system" | "user" | "assistant";
     content: string;
   }> = [
     {
       role: "system",
-      content: systemPromptScore,
+      content: systemPrompt,
     },
   ];
 
@@ -141,7 +139,6 @@ Provide ONLY the feedback text in your response. DO NOT include the comprehensio
       });
       return {
         comprehension: object.comprehension,
-        targetTopic: object.targetTopic,
       };
     } catch (error) {
       console.error('Score generation failed, extracting from error:', error);
@@ -152,7 +149,6 @@ Provide ONLY the feedback text in your response. DO NOT include the comprehensio
           const parsed = JSON.parse(firstJsonMatch[0]);
           return {
             comprehension: parsed.comprehension ?? 0.5,
-            targetTopic: parsed.targetTopic,
           };
         }
       }
@@ -168,7 +164,6 @@ Provide ONLY the feedback text in your response. DO NOT include the comprehensio
 
 /**
  * Get evaluation prompt based on current phase
- * @param includeTopicIdentification - If true, adds topic identification instruction for structured output
  */
 function getEvaluationPrompt(
   phase: string,
@@ -177,18 +172,9 @@ function getEvaluationPrompt(
   topics?: string[],
   fields?: string[],
   targetBackgroundTerm?: string,
-  backgroundType?: 'vocabulary' | 'concept',
-  includeTopicIdentification: boolean = false
+  backgroundType?: 'vocabulary' | 'concept'
 ): string {
   const userLevel = 'Some - I know the basics'; // TODO: Get from user profile
-
-  const topicIdentificationSection = (includeTopicIdentification && topics && topics.length > 0)
-    ? `\n\n<topic-identification>
-When evaluating, identify which specific topic from the list this answer primarily addresses.
-Choose the most relevant topic from: ${topics.join(', ')}
-Return this as 'targetTopic' in your structured response.
-</topic-identification>`
-    : '';
 
   switch (phase) {
     case 'initialization':
@@ -211,7 +197,7 @@ Return this as 'targetTopic' in your structured response.
         topics || [],
         undefined, // unmasteredTopics - will be calculated if needed
         userLevel
-      ) + topicIdentificationSection;
+      );
 
     case 'memorization':
       return flashcardPrompts.evaluationSystem(

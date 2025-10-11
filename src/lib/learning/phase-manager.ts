@@ -15,7 +15,7 @@ import { getUnmasteredBackgroundKnowledge } from './question-selector';
  * Thresholds:
  * - Initialization → Background-Knowledge: Automatic (first question)
  * - Background-Knowledge → Concept-Learning: All background items ≥ 0.8 comprehension
- * - Concept-Learning → Memorization: ALL topics = 1.0 (100%)
+ * - Concept-Learning → Memorization: ALL topics ≥ 0.8 (80% mastery threshold)
  * - Memorization → Next Concept: ALL items ≥ 2 successful recalls
  * - All Concepts → Drawing-Connections: Manual
  * - Drawing-Connections → Complete: Manual
@@ -127,17 +127,35 @@ export async function checkPhaseTransition(
     }
 
     case 'drawing-connections': {
-      // Check if all connection scenarios answered
-      const scenariosComplete = checkConnectionsComplete(progress, course);
+      const connectionsProgress = concepts_progress?.connections_progress || {};
+      const totalScenarios = course['drawing-connections']?.length || 0;
 
-      if (scenariosComplete) {
+      // If no scenarios, auto-complete
+      if (totalScenarios === 0) {
         return {
           shouldTransition: true,
           nextPhase: 'complete',
-          reason: 'Course complete! 🎉',
+          reason: 'No drawing connections scenarios'
         };
       }
-      break;
+
+      // Check if all scenarios completed with decent score
+      const completedScenarios = Object.values(connectionsProgress).filter(
+        (sp: any) => sp.timesAsked >= 1 && sp.lastScore >= 0.7
+      ).length;
+
+      if (completedScenarios >= totalScenarios) {
+        return {
+          shouldTransition: true,
+          nextPhase: 'complete',
+          reason: 'All connection scenarios completed'
+        };
+      }
+
+      return {
+        shouldTransition: false,
+        reason: `${completedScenarios}/${totalScenarios} scenarios completed`
+      };
     }
   }
 
@@ -145,7 +163,7 @@ export async function checkPhaseTransition(
 }
 
 /**
- * Get topics that haven't reached 1.0 (100%) mastery
+ * Get topics that haven't reached 0.8 (80%) mastery threshold
  */
 function getUnmasteredTopics(
   conceptProgress: ConceptProgressTracking | undefined,
@@ -155,7 +173,7 @@ function getUnmasteredTopics(
 
   return allTopics.filter((topic) => {
     const topicProg = conceptProgress.topicProgress[topic];
-    return !topicProg || topicProg.currentComprehension < 1.0;
+    return !topicProg || topicProg.currentComprehension < 0.8;
   });
 }
 
@@ -173,19 +191,3 @@ function getUnmasteredItems(
 }
 
 
-/**
- * Check if all connection scenarios are complete
- */
-function checkConnectionsComplete(
-  progress: CourseProgress,
-  course: CourseJSON
-): boolean {
-  // For now, consider it complete if there are no connection scenarios
-  // or if the session has progressed through them
-  const connectionScenarios = course['drawing-connections'] || [];
-  if (connectionScenarios.length === 0) return true;
-
-  // TODO: Track which connection scenarios have been answered
-  // For MVP, we'll just return false to prevent auto-completion
-  return false;
-}

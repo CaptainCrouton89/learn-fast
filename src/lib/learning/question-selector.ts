@@ -5,11 +5,18 @@
  * Based on: .docs/requirements/interactive-learning-requirements.md FR-LF-2, FR-LF-4
  */
 
-import { backgroundKnowledgePrompts, conceptLearningPrompts } from '@/ai/prompts';
-import { BackgroundKnowledgeProgress, Concept, ConceptProgressTracking, CourseJSON, CourseProgress } from '@/types/course';
+import { backgroundKnowledgePrompts, conceptLearningPrompts, elaborationPrompts, connectionQuestionPrompts, conceptAwareHighLevelPrompts, drawingConnectionsPrompts } from '@/ai/prompts';
+import { BackgroundKnowledgeProgress, Concept, ConceptProgressTracking, CourseJSON, CourseProgress, TutorMessage } from '@/types/course';
 import { openai } from '@ai-sdk/openai';
 import { streamText } from 'ai';
 import { QuestionData, SpecialQuestionTrigger } from './types';
+
+export interface RecentAnswerContext {
+  concept?: string;
+  topic?: string;
+  score?: number;
+  sessionMemory?: TutorMessage[];
+}
 
 /**
  * Select the next question based on current phase and progress
@@ -20,7 +27,8 @@ export async function selectNextQuestion(
   depth: string,
   existingUnderstanding: string,
   timeAvailable: string,
-  recentContext: Array<{ role: string; content: string; targetTopic?: string; messageType?: string }> = []
+  recentContext: Array<{ role: string; content: string; targetTopic?: string; messageType?: string }> = [],
+  recentAnswer?: RecentAnswerContext
 ): Promise<QuestionData> {
   const { current_phase, current_concept, concepts_progress } = progress;
 
@@ -28,13 +36,13 @@ export async function selectNextQuestion(
     case 'initialization':
       // Initialization phase should start with background knowledge questions
       // This is the first question when a course is started
-      return generateBackgroundKnowledgeQuestion(course, progress, depth, existingUnderstanding, timeAvailable, recentContext);
+      return generateBackgroundKnowledgeQuestion(course, progress, depth, existingUnderstanding, timeAvailable, recentContext, recentAnswer);
 
     case 'background-knowledge':
-      return generateBackgroundKnowledgeQuestion(course, progress, depth, existingUnderstanding, timeAvailable, recentContext);
+      return generateBackgroundKnowledgeQuestion(course, progress, depth, existingUnderstanding, timeAvailable, recentContext, recentAnswer);
 
     case 'concept-learning':
-      return generateConceptQuestion(current_concept!, course, progress, depth, existingUnderstanding, timeAvailable, recentContext);
+      return generateConceptQuestion(current_concept!, course, progress, depth, existingUnderstanding, timeAvailable, recentContext, recentAnswer);
 
     case 'memorization': {
       // Check if special question should be asked
@@ -85,40 +93,66 @@ async function generateBackgroundKnowledgeQuestion(
   depth: string,
   existingUnderstanding: string,
   timeAvailable: string,
-  recentContext: Array<{ role: string; content: string; targetTopic?: string; messageType?: string }> = []
+  recentContext: Array<{ role: string; content: string; targetTopic?: string; messageType?: string }> = [],
+  recentAnswer?: RecentAnswerContext
 ): Promise<QuestionData> {
   const backgroundKnowledgeProgress = progress.background_knowledge_progress || {};
 
-  // Get unmastered background knowledge items (comprehension < 0.8)
-  let unmasteredItems = getUnmasteredBackgroundKnowledge(backgroundKnowledgeProgress);
+  // Get all course background knowledge items
+  const allItems = course.backgroundKnowledge || [];
+  if (allItems.length === 0) {
+    throw new Error('No background knowledge items defined in course');
+  }
 
-  // If no unmastered items BUT we have the full course background knowledge list,
-  // check for terms that haven't been started yet
-  if (unmasteredItems.length === 0) {
-    const allItems = course.backgroundKnowledge || [];
-    if (allItems.length === 0) {
-      throw new Error('No background knowledge items defined in course');
-    }
+  // Find unstarted items first - these have priority
+  const unstartedItems = allItems.filter(
+    item => !backgroundKnowledgeProgress[item.term]
+  );
+  console.log('[BG-SELECT] Unstarted items:', unstartedItems.map(i => i.term));
 
-    // Find items from course that haven't been started yet
-    const unstartedItems = allItems.filter(
-      item => !backgroundKnowledgeProgress[item.term]
-    );
+  // Get unmastered started items (comprehension < 0.8)
+  let unmasteredStartedItems = getUnmasteredBackgroundKnowledge(backgroundKnowledgeProgress);
+  console.log('[BG-SELECT] Unmastered started items:', unmasteredStartedItems.map(i => i.term));
 
-    if (unstartedItems.length > 0) {
-      unmasteredItems = unstartedItems;
-    } else {
-      // All items are started AND mastered - phase transition should happen
-      throw new Error('All background knowledge items mastered - phase transition required');
+  // PRIORITY: Unstarted items take precedence over low-scoring started items
+  // This fixes the issue where a single started item (0.678) kept being selected
+  // even when 6 other items were unstarted
+  let itemsToSelect: typeof allItems;
+  if (unstartedItems.length > 0) {
+    console.log('[BG-SELECT] Using unstarted items (priority over low-scoring started)');
+    itemsToSelect = unstartedItems;
+  } else if (unmasteredStartedItems.length > 0) {
+    console.log('[BG-SELECT] Using unmastered started items (no unstarted available)');
+    itemsToSelect = unmasteredStartedItems;
+  } else {
+    // All items are started AND mastered - phase transition should happen
+    throw new Error('All background knowledge items mastered - phase transition required');
+  }
+
+  // Apply anti-repetition: prevent asking same item consecutively
+  // Use recentAnswer.sessionMemory if provided (post-scoring context), otherwise fall back to progress
+  const sessionMemory = recentAnswer?.sessionMemory || progress.session_memory?.messages || [];
+  const lastBackgroundQuestion = sessionMemory
+    .filter(msg => msg.messageType === 'question' && msg.targetBackgroundTerm)
+    .slice(-1)[0];
+
+  const lastAskedTerm = lastBackgroundQuestion?.targetBackgroundTerm;
+
+  // Filter out last asked term if we have alternatives
+  let availableItems = itemsToSelect;
+  if (lastAskedTerm && itemsToSelect.length > 1) {
+    const notRecentItems = itemsToSelect.filter(item => item.term !== lastAskedTerm);
+    if (notRecentItems.length > 0) {
+      availableItems = notRecentItems;
     }
   }
 
-  // Select random item from worst 3
-  const itemsToFocus = unmasteredItems.slice(0, 3);
+  // Select random item from worst 3 available (or all if less than 3)
+  const itemsToFocus = availableItems.slice(0, 3);
   const targetItem = itemsToFocus[Math.floor(Math.random() * itemsToFocus.length)];
+  console.log('[BG-SELECT] Selected:', targetItem.term, 'from', itemsToFocus.map(i => i.term));
 
   // Extract history for this specific term
-  const sessionMemory = progress.session_memory?.messages || [];
   const termHistory = sessionMemory
     .filter(msg =>
       msg.targetBackgroundTerm === targetItem.term &&
@@ -232,7 +266,8 @@ async function generateConceptQuestion(
   depth: string,
   existingUnderstanding: string,
   timeAvailable: string,
-  recentContext: Array<{ role: string; content: string; targetTopic?: string; messageType?: string }> = []
+  recentContext: Array<{ role: string; content: string; targetTopic?: string; messageType?: string }> = [],
+  recentAnswer?: RecentAnswerContext
 ): Promise<QuestionData> {
   // Find the concept
   const concept = course.concepts.find((c) => c.name === conceptName);
@@ -244,24 +279,70 @@ async function generateConceptQuestion(
 
   // Get unmastered topics (comprehension < 0.8) and sort by comprehension (lowest first)
   const conceptProgress = progress.concepts_progress?.[conceptName];
-  const unmasteredTopics = conceptProgress
-    ? Object.entries(conceptProgress.topicProgress)
-        .filter(([, topicProg]) => topicProg.currentComprehension < 0.8)
-        .sort((a, b) => a[1].currentComprehension - b[1].currentComprehension) // Ascending
-        .map(([topicName]) => topicName)
-    : topics;
 
-  // Random selection from worst 3 topics
-  const topicsToFocus = unmasteredTopics.slice(0, 3);
-
-  if (topicsToFocus.length === 0) {
-    throw new Error(`No topics available for concept "${conceptName}"`);
+  // Strict validation: conceptProgress and topicProgress must exist
+  if (!conceptProgress || !conceptProgress.topicProgress) {
+    throw new Error(
+      `Concept "${conceptName}" not initialized in concepts_progress. ` +
+      'This indicates topics were not properly initialized when entering concept-learning phase. ' +
+      'initializeConceptTopics() must be called during phase transition.'
+    );
   }
 
-  const targetTopic = topicsToFocus[Math.floor(Math.random() * topicsToFocus.length)];
+  // Verify all topics from the course are tracked
+  const trackedTopics = Object.keys(conceptProgress.topicProgress);
+  const missingTopics = topics.filter(topic => !trackedTopics.includes(topic));
+
+  if (missingTopics.length > 0) {
+    throw new Error(
+      `Topics not initialized for concept "${conceptName}": ${missingTopics.join(', ')}. ` +
+      'All topics must be initialized before question selection.'
+    );
+  }
+
+  // Filter topics below mastery threshold (< 0.8 = 80%)
+  const unmasteredTopics = Object.entries(conceptProgress.topicProgress)
+    .filter(([, topicProg]) => topicProg.currentComprehension < 0.8)
+    .sort((a, b) => a[1].currentComprehension - b[1].currentComprehension) // Ascending: weakest first
+    .map(([topicName]) => topicName);
+
+  if (unmasteredTopics.length === 0) {
+    throw new Error(
+      `All topics mastered for concept "${conceptName}" (all >= 0.8 comprehension). ` +
+      'Phase transition to memorization should occur.'
+    );
+  }
+
+  // Get last 3 topics from session history for stronger anti-repetition
+  // Use recentAnswer.sessionMemory if provided (post-scoring context), otherwise fall back to progress
+  const sessionMemory = recentAnswer?.sessionMemory || progress.session_memory?.messages || [];
+  const recentTopicQuestions = sessionMemory
+    .filter(msg => msg.messageType === 'question' && msg.targetTopic && msg.concept === conceptName)
+    .slice(-3)
+    .map(msg => msg.targetTopic);
+
+  // Topic selection algorithm - ensures variety while prioritizing weaker topics:
+  // 1. Start with all unmastered topics sorted by comprehension (weakest first)
+  // 2. Filter out last 3 topics if we have alternatives (prevents repetition)
+  // 3. Always select the weakest topic from remaining pool (deterministic)
+  //
+  // Example with 2 topics ["Weak" (30%), "Strong" (70%)]:
+  // - Q1: Select "Weak" (weakest overall)
+  // - Q2: Select "Strong" (only non-recent option)
+  // - Q3: Select "Weak" (weakest again, Strong is recent)
+  // Result: Alternating pattern that favors weaker topics
+  let availableTopics = unmasteredTopics;
+  if (unmasteredTopics.length > 1) {
+    const notRecentTopics = unmasteredTopics.filter(topic => !recentTopicQuestions.includes(topic));
+    if (notRecentTopics.length > 0) {
+      availableTopics = notRecentTopics;
+    }
+  }
+
+  // Select the weakest available topic (first in sorted array)
+  const targetTopic = availableTopics[0];
 
   // Extract topic-specific history - STRICT: Messages MUST have metadata
-  const sessionMemory = progress.session_memory?.messages || [];
 
   // Validate all messages have required metadata (no legacy data allowed)
   const invalidMessages = sessionMemory.filter(msg =>
@@ -328,11 +409,56 @@ async function generateConceptQuestion(
  * Generate connection/synthesis scenario
  */
 async function generateConnectionScenario(
-  _course: CourseJSON,
-  _progress: CourseProgress
+  course: CourseJSON,
+  progress: CourseProgress
 ): Promise<QuestionData> {
-  // TODO: Implement using connectionPrompts
-  throw new Error('Not implemented');
+  const scenarios = course['drawing-connections'];
+  if (!scenarios || scenarios.length === 0) {
+    throw new Error('No drawing connections scenarios in course');
+  }
+
+  // Get or initialize connections progress
+  const connectionsProgress = (progress.concepts_progress as any)?.connections_progress || {};
+
+  // Score scenarios: unasked > low-scoring > least-recent
+  const scenarioScores = scenarios.map((scenario, idx) => ({
+    scenario,
+    index: idx,
+    timesAsked: connectionsProgress[`scenario_${idx}`]?.timesAsked || 0,
+    lastScore: connectionsProgress[`scenario_${idx}`]?.lastScore || 0
+  }));
+
+  // Prioritize unasked, then low-scoring
+  scenarioScores.sort((a, b) => {
+    if (a.timesAsked === 0 && b.timesAsked > 0) return -1;
+    if (b.timesAsked === 0 && a.timesAsked > 0) return 1;
+    if (a.lastScore !== b.lastScore) return a.lastScore - b.lastScore;
+    return a.timesAsked - b.timesAsked;
+  });
+
+  const targetScenario = scenarioScores[0];
+
+  // Generate question using AI
+  const messages = drawingConnectionsPrompts.questionSystem(
+    course,
+    targetScenario.scenario
+  );
+
+  const { textStream } = streamText({
+    model: openai("gpt-4.1-mini"),
+    messages
+  });
+
+  let question = '';
+  for await (const chunk of textStream) {
+    question += chunk;
+  }
+
+  return {
+    question: question.trim(),
+    questionType: 'synthesis',
+    targetItem: `scenario_${targetScenario.index}` // For progress tracking
+  };
 }
 
 /**
@@ -344,30 +470,208 @@ async function generateConnectionScenario(
  * - Comprehension 0.4-0.8: High-Level (20%)
  */
 export function determineSpecialQuestion(
-  _progress: CourseProgress,
-  _conceptName: string
+  progress: CourseProgress,
+  conceptName: string
 ): SpecialQuestionTrigger {
-  // TODO: Implement special question logic
-  // Get last comprehension score
-  // Apply probability-based triggers
-  // Check for struggling items (for connection questions)
+  const conceptProgress = progress.concepts_progress?.[conceptName];
+  if (!conceptProgress || !conceptProgress.itemsProgress) {
+    return { type: null };
+  }
 
+  const itemsProgress = conceptProgress.itemsProgress;
+
+  // Categorize items by performance - use latest attempt for comprehension
+  const strugglingItems = Object.entries(itemsProgress)
+    .filter(([, itemProg]) => {
+      const lastAttempt = itemProg.attempts[itemProg.attempts.length - 1];
+      return lastAttempt && lastAttempt.aiResponse.comprehension <= 0.4;
+    })
+    .map(([item]) => item);
+
+  const masteredItems = Object.entries(itemsProgress)
+    .filter(([, itemProg]) => {
+      const lastAttempt = itemProg.attempts[itemProg.attempts.length - 1];
+      return lastAttempt && lastAttempt.aiResponse.comprehension >= 0.8 && itemProg.successCount >= 2;
+    })
+    .map(([item]) => item);
+
+  const midRangeItems = Object.entries(itemsProgress)
+    .filter(([, itemProg]) => {
+      const lastAttempt = itemProg.attempts[itemProg.attempts.length - 1];
+      return lastAttempt && lastAttempt.aiResponse.comprehension > 0.4 && lastAttempt.aiResponse.comprehension < 0.8;
+    })
+    .map(([item]) => item);
+
+  // Priority 1: Elaboration questions for struggling items
+  if (strugglingItems.length > 0) {
+    const item = strugglingItems[Math.floor(Math.random() * strugglingItems.length)];
+    return {
+      type: 'elaboration',
+      targetItem: item
+    };
+  }
+
+  // Priority 2: Connection questions linking 2+ mastered items
+  if (masteredItems.length >= 2) {
+    const items = masteredItems.slice(0, 2);
+    return {
+      type: 'connection',
+      targetItems: items
+    };
+  }
+
+  // Priority 3: Integration questions for mid-range items
+  if (midRangeItems.length > 0) {
+    const item = midRangeItems[Math.floor(Math.random() * midRangeItems.length)];
+    return {
+      type: 'integration',
+      targetItem: item
+    };
+  }
+
+  // No special questions needed
   return { type: null };
 }
 
 /**
- * Generate special question (elaboration, connection, or high-level)
+ * Generate special question (elaboration, connection, or integration)
  */
 async function generateSpecialQuestion(
-  _trigger: SpecialQuestionTrigger,
-  _course: CourseJSON,
-  _progress: CourseProgress
+  trigger: SpecialQuestionTrigger,
+  course: CourseJSON,
+  progress: CourseProgress
 ): Promise<QuestionData> {
-  // TODO: Implement based on trigger.type
-  // - elaboration: Use elaborationPrompts
-  // - connection: Use connectionQuestionPrompts
-  // - high-level: Use conceptAwareHighLevelPrompts
-  throw new Error('Not implemented');
+  const { current_concept } = progress;
+  if (!current_concept) {
+    throw new Error('No current concept for special question generation');
+  }
+
+  const concept = course.concepts.find(c => c.name === current_concept);
+  if (!concept) {
+    throw new Error(`Concept "${current_concept}" not found in course`);
+  }
+
+  switch (trigger.type) {
+    case 'elaboration': {
+      if (!trigger.targetItem) {
+        throw new Error('Target item required for elaboration question');
+      }
+
+      const fields = concept.memorize.fields;
+      const systemPrompt = elaborationPrompts.generationSystem(trigger.targetItem, current_concept);
+      const userPrompt = elaborationPrompts.generationPrompt(trigger.targetItem, fields);
+
+      const { textStream } = streamText({
+        model: openai('gpt-4.1-mini'),
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ]
+      });
+
+      let question = '';
+      for await (const chunk of textStream) {
+        question += chunk;
+      }
+
+      return {
+        question: question.trim(),
+        questionType: 'elaboration',
+        concept: current_concept,
+        targetItem: trigger.targetItem
+      };
+    }
+
+    case 'connection': {
+      if (!trigger.targetItems || trigger.targetItems.length < 2) {
+        throw new Error('Two target items required for connection question');
+      }
+
+      const [item1, item2] = trigger.targetItems;
+      const systemPrompt = connectionQuestionPrompts.generationSystem(item1, item2, current_concept);
+      const userPrompt = connectionQuestionPrompts.generationPrompt(item1, item2);
+
+      const { textStream } = streamText({
+        model: openai('gpt-4.1-mini'),
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ]
+      });
+
+      let question = '';
+      for await (const chunk of textStream) {
+        question += chunk;
+      }
+
+      return {
+        question: question.trim(),
+        questionType: 'connection',
+        concept: current_concept,
+        targetItem: trigger.targetItems.join(', ')  // Store both items
+      };
+    }
+
+    case 'integration': {
+      if (!trigger.targetItem) {
+        throw new Error('Target item required for integration question');
+      }
+
+      // Use conceptAwareHighLevelPrompts for integration questions
+      const conceptProgress = progress.concepts_progress?.[current_concept];
+      const existingUnderstanding = 'Some - I know the basics';  // Default for memorization phase
+
+      // Get weak topics and struggling items for context
+      const weakTopics: Array<{ topic: string; comprehension: number }> = [];
+      const strugglingItems: Array<{ item: string; averageComprehension: number }> = [];
+
+      if (conceptProgress?.flashcardProgress) {
+        Object.entries(conceptProgress.flashcardProgress).forEach(([item, fp]) => {
+          if (fp.currentComprehension <= 0.4) {
+            strugglingItems.push({ item, averageComprehension: fp.currentComprehension });
+          }
+        });
+      }
+
+      const systemPrompt = conceptAwareHighLevelPrompts.generationSystem(
+        current_concept,
+        existingUnderstanding,
+        weakTopics,
+        strugglingItems
+      );
+
+      const userPrompt = conceptAwareHighLevelPrompts.generationPrompt(
+        concept,
+        [trigger.targetItem],
+        existingUnderstanding,
+        weakTopics,
+        strugglingItems
+      );
+
+      const { textStream } = streamText({
+        model: openai('gpt-4.1-mini'),
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ]
+      });
+
+      let question = '';
+      for await (const chunk of textStream) {
+        question += chunk;
+      }
+
+      return {
+        question: question.trim(),
+        questionType: 'synthesis',  // Use existing synthesis type for integration
+        concept: current_concept,
+        targetItem: trigger.targetItem
+      };
+    }
+
+    default:
+      throw new Error(`Unknown special question type: ${trigger.type}`);
+  }
 }
 
 /**

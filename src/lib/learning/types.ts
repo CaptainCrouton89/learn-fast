@@ -170,11 +170,12 @@ export type LearningPhase =
 // Special Question Types
 // ============================================================================
 
-export type SpecialQuestionType = 'elaboration' | 'connection';
+export type SpecialQuestionType = 'elaboration' | 'connection' | 'integration';
 
 export interface SpecialQuestionTrigger {
   type: SpecialQuestionType | null;
   targetItem?: string;
+  targetItems?: string[];  // For connection questions (multiple items)
   probability?: number;
 }
 

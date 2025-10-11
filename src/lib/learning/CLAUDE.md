@@ -1,62 +1,54 @@
 # src/lib/learning
 
-Interactive learning system implementing spaced repetition and adaptive questioning.
+Pure function library for interactive learning with spaced repetition. No side effects - all database calls handled by API layer.
 
-## Architecture
+## Phase Progression
 
-**Pure function library** - All core logic is side-effect free:
-- No direct database calls (handled by API layer)
-- No UI state management (handled by `learning-reducer.ts` in UI layer)
-- Deterministic algorithms for testing
-
-**Phase progression** (`phase-manager.ts`):
+5-phase state machine (managed by `phase-manager.ts`):
 - initialization → background-knowledge → concept-learning → memorization → drawing-connections → complete
-- Background-knowledge requires 0.8 comprehension threshold on all items
-- Concept-learning requires 1.0 (100%) mastery on all topics
-- Auto-transitions based on mastery thresholds
-
-**Parallel evaluation** (`parallel-evaluator.ts`):
-- Dual AI calls: streamText (feedback ~200ms) + generateObject (score ~1-2s)
-- Both use identical conversation history and evaluation prompts
-- Used by answer endpoint for streaming SSE responses
+- Background-knowledge: Requires 0.8 comprehension on all terms before advancing
+- Concept-learning: Requires 0.8 comprehension on all topics before advancing to memorization
+- Memorization: Requires 2 successful recalls per item before moving to next concept
 
 ## Question Types
 
-Two distinct question categories with different validation rules:
-
-**Concept-scoped questions** (require `conceptName`):
-- `concept`, `flashcard`, `elaboration`, `connection`, `synthesis`
-- Progress tracked per-concept in `concepts_progress[conceptName]`
-
-**Background knowledge questions** (no `conceptName`):
+**Background knowledge** (no `conceptName`):
 - `background-knowledge` type with `targetBackgroundTerm` + `backgroundType` (vocabulary|concept)
 - Course-level tracking in `background_knowledge_progress` field
+- Asked during initialization and background-knowledge phases
 
-## Module Responsibilities
+**Concept-scoped** (require `conceptName`):
+- `concept`, `flashcard`, `elaboration`, `connection`, `synthesis`
+- Per-concept tracking in `concepts_progress[conceptName]`
+- Topics/items must be initialized before selection (strict validation)
+
+## Question Selection
+
+**Concept-learning phase** (`question-selector.ts`):
+- Deterministic: Always picks weakest unmastered topic (< 0.8 comprehension)
+- Anti-repetition: Filters last 3 topics when alternatives exist
+- Throws error if topics uninitialized or all mastered
+
+**Memorization phase**:
+- SM-2 scheduling based on `nextDuePosition` vs `globalPositionCounter`
+- Prioritizes most overdue items first
+
+## Core Modules
 
 | Module | Purpose |
 |--------|---------|
-| `types.ts` | All type definitions, SM2_CONFIG constants, QuestionType enum |
-| `phase-manager.ts` | Phase transition logic (background-knowledge requires 0.8 comprehension threshold) |
-| `question-selector.ts` | Next question selection algorithm per phase |
+| `types.ts` | All types, SM2_CONFIG constants, QuestionType enum |
+| `phase-manager.ts` | Phase transition logic with mastery thresholds |
+| `question-selector.ts` | Deterministic question selection per phase |
 | `parallel-evaluator.ts` | Dual AI calls (feedback stream + score promise) |
 | `sm2-scheduler.ts` | Spaced repetition (SM-2) algorithm |
-| `progress-tracker.ts` | Progress metrics + auto-save (validates question type, throws on missing fields) |
-| `learning-reducer.ts` | UI state machine (loading → question → evaluating → feedback) |
-| `test-fixtures.ts` | Shared test data for unit tests |
+| `progress-tracker.ts` | Progress updates + `initializeConceptTopics()`/`initializeConceptItems()` |
 
-## Key Constraints
+## Critical Rules
 
-- **SM2_CONFIG** (types.ts:104): Do not modify without updating requirements doc
-- **Phase transitions**: Must use `phase-manager.ts`, never manual
-- **Evaluation prompts**: Reuse from `@/ai/prompts` (backgroundKnowledgePrompts, conceptLearningPrompts, flashcardPrompts)
-- **Progress validation**: `autoSaveProgress()` throws on missing required fields (no fallbacks)
-- **Session memory validation**: Must have `messages` array with `targetTopic`/`targetBackgroundTerm` metadata (strict validation)
-- **Requirements**: All features map to `.docs/requirements/interactive-learning-requirements.md`
-
-## Patterns
-
-- Pure functions (no side effects in core logic)
-- Types imported from `./types` only
-- Database types from `@/types/course` (ConceptProgressTracking, BackgroundKnowledgeProgress)
-- Strict validation with early errors (no `any`, no fallbacks)
+- **Strict validation**: `autoSaveProgress()` throws on missing required fields (no fallbacks)
+- **Session memory**: Must have `messages` array with `targetTopic`/`targetBackgroundTerm`/`targetItem` metadata
+- **Topic initialization**: Call `initializeConceptTopics()` when transitioning to concept-learning
+- **Item initialization**: Call `initializeConceptItems()` when transitioning to memorization
+- **No SM2_CONFIG changes** without updating requirements doc
+- **Phase transitions** via `phase-manager.ts` only (never manual)
