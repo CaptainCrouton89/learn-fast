@@ -36,6 +36,10 @@ Next.js 15.5.4 + React 19 + TypeScript + Tailwind v4 + Turbopack. Supabase (remo
 
 ## Architecture Patterns
 
+**Data Fetching:**
+- SWR for client-side data fetching and mutations
+- Hooks in `src/lib/swr/` (see `.docs/plans/swr-mutation-hooks.md` for migration guide)
+
 **Learning System** (`src/lib/learning/`):
 - 5-phase state machine: initialization → high-level → concept-learning → memorization → drawing-connections → complete
 - Phase transitions managed exclusively via `phase-manager.ts` (never manual)
@@ -108,3 +112,7 @@ Quick start:
 **Mixing Supabase clients** - Never import wrong client for component type
 
 **Modifying SM2_CONFIG** - Constants in `src/lib/learning/types.ts:101` require requirements update
+
+## Advice
+
+- If a conversation has just started and the request is ambiguous, check the {cwd}/.claude/memory/history.md for recent changes
