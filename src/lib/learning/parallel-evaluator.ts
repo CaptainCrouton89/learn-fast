@@ -5,7 +5,7 @@
  * Based on: .docs/plans/learn-endpoint-refactor.md
  */
 
-import { conceptLearningPrompts, flashcardPrompts, highLevelPrompts } from '@/ai/prompts';
+import { backgroundKnowledgePrompts, conceptLearningPrompts, flashcardPrompts } from '@/ai/prompts';
 import { openai } from '@ai-sdk/openai';
 import { generateObject, streamText } from 'ai';
 import { z } from 'zod';
@@ -48,13 +48,15 @@ export async function evaluateAnswerParallel(params: {
   conceptName?: string;
   topics?: string[];
   fields?: string[]; // For flashcard evaluation
+  targetBackgroundTerm?: string; // For background-knowledge questions
+  backgroundType?: 'vocabulary' | 'concept'; // For background-knowledge questions
   conversationHistory?: Array<{ role: string; content: string }>; // Previous Q&A pairs
 }): Promise<ParallelEvaluation> {
-  const { question, userAnswer, phase, courseName, conceptName, topics, fields, conversationHistory } = params;
+  const { question, userAnswer, phase, courseName, conceptName, topics, fields, targetBackgroundTerm, backgroundType, conversationHistory } = params;
 
   // Select appropriate evaluation prompts (separate for feedback and scoring)
-  const systemPromptFeedback = getEvaluationPrompt(phase, courseName, conceptName, topics, fields, false); // Feedback only
-  const systemPromptScore = getEvaluationPrompt(phase, courseName, conceptName, topics, fields, true); // With topic identification
+  const systemPromptFeedback = getEvaluationPrompt(phase, courseName, conceptName, topics, fields, targetBackgroundTerm, backgroundType, false); // Feedback only
+  const systemPromptScore = getEvaluationPrompt(phase, courseName, conceptName, topics, fields, targetBackgroundTerm, backgroundType, true); // With topic identification
 
   // Build messages array for feedback streaming (no topic identification)
   const feedbackMessages: Array<{
@@ -130,15 +132,32 @@ Provide ONLY the feedback text in your response. DO NOT include the comprehensio
 
   // 2. Generate comprehension score in parallel (structured output only)
   const scorePromise = (async () => {
-    const { object } = await generateObject({
-      model: openai('gpt-4.1-mini'),
-      schema: ScoreSchema,
-      messages: scoreMessages,
-    });
-    return {
-      comprehension: object.comprehension,
-      targetTopic: object.targetTopic,
-    };
+    try {
+      const { object } = await generateObject({
+        model: openai('gpt-4.1-mini'),
+        schema: ScoreSchema,
+        messages: scoreMessages,
+        mode: 'json',
+      });
+      return {
+        comprehension: object.comprehension,
+        targetTopic: object.targetTopic,
+      };
+    } catch (error) {
+      console.error('Score generation failed, extracting from error:', error);
+      if (error instanceof Error && 'text' in error) {
+        const text = (error as unknown as { text: string }).text;
+        const firstJsonMatch = text.match(/\{[^}]+\}/);
+        if (firstJsonMatch) {
+          const parsed = JSON.parse(firstJsonMatch[0]);
+          return {
+            comprehension: parsed.comprehension ?? 0.5,
+            targetTopic: parsed.targetTopic,
+          };
+        }
+      }
+      return { comprehension: 0.5 };
+    }
   })();
 
   return {
@@ -157,6 +176,8 @@ function getEvaluationPrompt(
   conceptName?: string,
   topics?: string[],
   fields?: string[],
+  targetBackgroundTerm?: string,
+  backgroundType?: 'vocabulary' | 'concept',
   includeTopicIdentification: boolean = false
 ): string {
   const userLevel = 'Some - I know the basics'; // TODO: Get from user profile
@@ -171,20 +192,19 @@ Return this as 'targetTopic' in your structured response.
 
   switch (phase) {
     case 'initialization':
-      // Initialization phase uses high-level evaluation (first questions)
-      return highLevelPrompts.evaluationSystem(
+    case 'background-knowledge':
+      // Background knowledge phases require term and type
+      if (!targetBackgroundTerm || !backgroundType) {
+        throw new Error('targetBackgroundTerm and backgroundType required for background-knowledge/initialization phase');
+      }
+      return backgroundKnowledgePrompts.evaluationSystem(
+        targetBackgroundTerm,
+        backgroundType,
         courseName,
-        topics || [],
         userLevel
-      ) + topicIdentificationSection;
+      );
 
     case 'high-level':
-      return highLevelPrompts.evaluationSystem(
-        courseName,
-        topics || [],
-        userLevel
-      ) + topicIdentificationSection;
-
     case 'concept-learning':
       return conceptLearningPrompts.evaluationSystem(
         conceptName || 'Unknown Concept',

@@ -5,14 +5,16 @@
  * Based on: .docs/requirements/interactive-learning-requirements.md FR-PT-1, FR-PT-2
  */
 
-import { CourseJSON, CourseProgress, ConceptProgressTracking } from '@/types/course';
+import { CourseJSON, CourseProgress, ConceptProgressTracking, BackgroundKnowledgeProgress } from '@/types/course';
 import { PhaseTransitionCheck, LearningPhase } from './types';
+import { getUnmasteredBackgroundKnowledge } from './question-selector';
 
 /**
  * Check if current phase should transition to next phase
  *
- * Thresholds (from learning-ai):
- * - High-Level → Concept-Learning: Average comprehension ≥ 0.7 (70%)
+ * Thresholds:
+ * - Initialization → Background-Knowledge: Automatic (first question)
+ * - Background-Knowledge → Concept-Learning: All background items ≥ 0.8 comprehension
  * - Concept-Learning → Memorization: ALL topics = 1.0 (100%)
  * - Memorization → Next Concept: ALL items ≥ 2 successful recalls
  * - All Concepts → Drawing-Connections: Manual
@@ -27,28 +29,40 @@ export async function checkPhaseTransition(
 
   switch (current_phase) {
     case 'initialization': {
-      // Automatically transition from initialization to high-level phase
+      // Automatically transition from initialization to background-knowledge phase
       // This happens after the first question is asked
       return {
         shouldTransition: true,
-        nextPhase: 'high-level',
-        reason: 'Starting high-level overview',
+        nextPhase: 'background-knowledge',
+        reason: 'Starting background knowledge phase',
       };
     }
 
-    case 'high-level': {
-      // Calculate average comprehension across all high-level topics
-      const topics = course.concepts.flatMap((c) => c['high-level']);
-      const avgComprehension = calculateAverageComprehension(
-        concepts_progress || {},
-        topics
-      );
+    case 'background-knowledge': {
+      const backgroundProgress = progress.background_knowledge_progress || {};
 
-      if (avgComprehension >= 0.7) {
+      // Don't transition if no progress data exists yet
+      // Empty progress means we haven't started answering questions
+      if (Object.keys(backgroundProgress).length === 0) {
+        break;
+      }
+
+      // Check if all background knowledge items have reached 0.8 comprehension threshold
+      const unmasteredBackground = getUnmasteredBackgroundKnowledge(backgroundProgress);
+
+      if (unmasteredBackground.length === 0) {
+        // Get the first concept to start with
+        const firstConcept = course.concepts[0];
+
+        if (!firstConcept) {
+          throw new Error('No concepts found in course data. Cannot transition to concept-learning phase.');
+        }
+
         return {
           shouldTransition: true,
           nextPhase: 'concept-learning',
-          reason: `High-level mastery: ${(avgComprehension * 100).toFixed(0)}%`,
+          reason: 'All background knowledge mastered',
+          nextConcept: firstConcept.name,
         };
       }
       break;
@@ -88,13 +102,26 @@ export async function checkPhaseTransition(
         );
         const hasMoreConcepts = currentIndex < course.concepts.length - 1;
 
-        return {
-          shouldTransition: true,
-          nextPhase: hasMoreConcepts ? 'concept-learning' : 'drawing-connections',
-          reason: hasMoreConcepts
-            ? `Concept complete, moving to next`
-            : `All concepts complete, synthesizing`,
-        };
+        if (hasMoreConcepts) {
+          const nextConcept = course.concepts[currentIndex + 1];
+
+          if (!nextConcept) {
+            throw new Error(`Expected to find concept at index ${currentIndex + 1}, but none exists.`);
+          }
+
+          return {
+            shouldTransition: true,
+            nextPhase: 'concept-learning',
+            reason: `Concept complete, moving to next`,
+            nextConcept: nextConcept.name,
+          };
+        } else {
+          return {
+            shouldTransition: true,
+            nextPhase: 'drawing-connections',
+            reason: `All concepts complete, synthesizing`,
+          };
+        }
       }
       break;
     }
@@ -115,31 +142,6 @@ export async function checkPhaseTransition(
   }
 
   return { shouldTransition: false };
-}
-
-/**
- * Calculate average comprehension across topics
- */
-function calculateAverageComprehension(
-  conceptsProgress: Record<string, ConceptProgressTracking>,
-  topics: string[]
-): number {
-  if (topics.length === 0) return 0;
-
-  const scores: number[] = [];
-
-  // Collect comprehension scores from all concepts' topic progress
-  Object.values(conceptsProgress).forEach((conceptProg) => {
-    topics.forEach((topic) => {
-      const topicProg = conceptProg.topicProgress[topic];
-      if (topicProg) {
-        scores.push(topicProg.currentComprehension);
-      }
-    });
-  });
-
-  if (scores.length === 0) return 0;
-  return scores.reduce((sum, score) => sum + score, 0) / scores.length;
 }
 
 /**
@@ -169,6 +171,7 @@ function getUnmasteredItems(
     .filter(([, itemProg]) => itemProg.successCount < 2)
     .map(([itemName]) => itemName);
 }
+
 
 /**
  * Check if all connection scenarios are complete

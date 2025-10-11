@@ -10,7 +10,7 @@ import { ConceptProgressTracking } from '@/types/course';
 // ============================================================================
 
 export type QuestionType =
-  | 'high-level'
+  | 'background-knowledge'
   | 'concept'
   | 'flashcard'
   | 'elaboration'
@@ -20,9 +20,11 @@ export type QuestionType =
 export interface QuestionData {
   question: string;
   questionType: QuestionType;
-  concept: string;            // REQUIRED: Which concept this question is about
-  targetTopic?: string;      // For concept-learning phase
+  concept?: string;           // Required for all types EXCEPT background-knowledge
+  targetTopic?: string;       // For concept-learning and high-level phases
   targetItem?: string;        // For memorization phase
+  targetBackgroundTerm?: string;  // For background-knowledge questions
+  backgroundType?: 'vocabulary' | 'concept';  // Specifies background knowledge type
   hint?: string;              // Optional hint
   fields?: string[];          // For flashcard questions (e.g., ["Varietal", "Region"])
 }
@@ -153,11 +155,12 @@ export interface PhaseTransitionCheck {
   shouldTransition: boolean;
   nextPhase?: string;
   reason?: string;
+  nextConcept?: string;  // Concept to transition to (for background-knowledge → concept-learning transition)
 }
 
 export type LearningPhase =
   | 'initialization'
-  | 'high-level'
+  | 'background-knowledge'
   | 'concept-learning'
   | 'memorization'
   | 'drawing-connections'
@@ -167,7 +170,7 @@ export type LearningPhase =
 // Special Question Types
 // ============================================================================
 
-export type SpecialQuestionType = 'elaboration' | 'connection' | 'high-level';
+export type SpecialQuestionType = 'elaboration' | 'connection';
 
 export interface SpecialQuestionTrigger {
   type: SpecialQuestionType | null;

@@ -6,7 +6,14 @@
  */
 
 import { createClient } from '@/utils/supabase/server';
-import { CourseProgress, ConceptAttempt, FlashcardAttempt, ConceptProgressTracking } from '@/types/course';
+import {
+  CourseProgress,
+  ConceptAttempt,
+  FlashcardAttempt,
+  ConceptProgressTracking,
+  BackgroundKnowledgeProgress,
+  BackgroundKnowledgeAttempt,
+} from '@/types/course';
 import type { Json } from '@/types/database.types';
 
 /**
@@ -23,10 +30,12 @@ export async function autoSaveProgress(params: {
   userId: string;
   courseId: string;
   phase: string;
-  conceptName: string | null;
+  conceptName?: string | null;  // Optional - required for all types except background-knowledge
   comprehension: number;
   targetTopic?: string;
   targetItem?: string;
+  targetBackgroundTerm?: string;  // For background-knowledge questions
+  backgroundType?: 'vocabulary' | 'concept';  // For background-knowledge questions
   question: string; // The question that was asked
   userAnswer: string;
   aiResponse: string;
@@ -42,6 +51,8 @@ export async function autoSaveProgress(params: {
     comprehension,
     targetTopic,
     targetItem,
+    targetBackgroundTerm,
+    backgroundType,
     question,
     userAnswer,
     aiResponse,
@@ -63,9 +74,96 @@ export async function autoSaveProgress(params: {
   // Cast to typed progress
   const typedProgress = progress as unknown as CourseProgress;
 
-  // Validate conceptName is provided
+  // Validate based on question type
+  if (questionType === 'background-knowledge') {
+    if (!targetBackgroundTerm || !backgroundType) {
+      throw new Error('targetBackgroundTerm and backgroundType required for background-knowledge questions');
+    }
+
+    // Handle background knowledge progress (course-level)
+    const backgroundKnowledgeProgress = typedProgress.background_knowledge_progress || {};
+
+    if (!backgroundKnowledgeProgress[targetBackgroundTerm]) {
+      // Initialize background knowledge item if it doesn't exist
+      backgroundKnowledgeProgress[targetBackgroundTerm] = {
+        term: targetBackgroundTerm,
+        type: backgroundType,
+        currentComprehension: 0,
+        attempts: [],
+      };
+    }
+
+    // Update background knowledge progress
+    const bgProgress = backgroundKnowledgeProgress[targetBackgroundTerm];
+    bgProgress.attempts.push({
+      question,
+      userAnswer,
+      aiResponse: {
+        comprehension,
+        response: aiResponse,
+      },
+      timestamp: new Date(),
+    });
+
+    // Update current comprehension (use exponential moving average)
+    const alpha = 0.6;
+    bgProgress.currentComprehension =
+      alpha * comprehension + (1 - alpha) * bgProgress.currentComprehension;
+
+    // Update performance metrics
+    const performanceMetrics = typedProgress.performance;
+    if (!performanceMetrics) {
+      throw new Error('Performance metrics missing. Delete and recreate progress.');
+    }
+    if (!performanceMetrics.comprehension_scores) {
+      throw new Error('comprehension_scores missing from performance metrics. Delete and recreate progress.');
+    }
+    performanceMetrics.comprehension_scores.push(comprehension);
+    performanceMetrics.flashcard_accuracy = calculateAccuracy(
+      performanceMetrics.comprehension_scores
+    );
+
+    // Update session_memory
+    const sessionMemory = typedProgress.session_memory;
+    if (!sessionMemory || Array.isArray(sessionMemory)) {
+      throw new Error('Invalid session_memory format - expected object with messages array. Delete and recreate progress.');
+    }
+    if (!sessionMemory.messages || !Array.isArray(sessionMemory.messages)) {
+      throw new Error('Invalid session_memory.messages format - expected array. Delete and recreate progress.');
+    }
+
+    sessionMemory.messages.push(
+      { role: 'assistant', content: question, targetBackgroundTerm, backgroundType, messageType: 'question' },
+      { role: 'user', content: userAnswer, targetBackgroundTerm, backgroundType, messageType: 'answer' }
+    );
+
+    // Keep only last 20 messages
+    if (sessionMemory.messages.length > 20) {
+      sessionMemory.messages = sessionMemory.messages.slice(-20);
+    }
+
+    // Save to database
+    const { error: updateError } = await supabase
+      .from('course_progress')
+      .update({
+        background_knowledge_progress: backgroundKnowledgeProgress as unknown as Json,
+        performance: performanceMetrics as unknown as Json,
+        session_memory: sessionMemory as unknown as Json,
+        last_accessed_at: new Date().toISOString(),
+      })
+      .eq('course_id', courseId)
+      .eq('user_id', userId);
+
+    if (updateError) {
+      throw new Error(`Failed to save progress: ${updateError.message}`);
+    }
+
+    return; // Early return for background knowledge
+  }
+
+  // For all other question types, conceptName is required
   if (!conceptName) {
-    throw new Error('conceptName is required for progress tracking');
+    throw new Error('conceptName is required for all question types except background-knowledge');
   }
 
   // 2. Update concepts_progress based on phase
@@ -128,15 +226,25 @@ export async function autoSaveProgress(params: {
     throw new Error('Invalid session_memory.messages format - expected array. Delete and recreate progress.');
   }
 
-  // targetTopic is REQUIRED for all questions (except feedback messages)
-  if (!targetTopic) {
-    throw new Error('targetTopic is required for progress tracking. Question generation must provide targetTopic.');
+  // targetTopic is REQUIRED for concept/high-level questions
+  // targetBackgroundTerm is REQUIRED for background-knowledge questions
+  if (questionType === 'background-knowledge') {
+    if (!targetBackgroundTerm) {
+      throw new Error('targetBackgroundTerm is required for background-knowledge questions');
+    }
+    sessionMemory.messages.push(
+      { role: 'assistant', content: question, targetBackgroundTerm, backgroundType, messageType: 'question' },
+      { role: 'user', content: userAnswer, targetBackgroundTerm, backgroundType, messageType: 'answer' }
+    );
+  } else {
+    if (!targetTopic) {
+      throw new Error('targetTopic is required for progress tracking (except background-knowledge questions)');
+    }
+    sessionMemory.messages.push(
+      { role: 'assistant', content: question, targetTopic, messageType: 'question' },
+      { role: 'user', content: userAnswer, targetTopic, messageType: 'answer' }
+    );
   }
-
-  sessionMemory.messages.push(
-    { role: 'assistant', content: question, targetTopic, messageType: 'question' },
-    { role: 'user', content: userAnswer, targetTopic, messageType: 'answer' }
-  );
 
   // Keep only last 20 messages
   if (sessionMemory.messages.length > 20) {

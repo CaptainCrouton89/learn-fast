@@ -7,6 +7,11 @@ import type { CourseJSON, CourseProgress } from '@/types/course';
 
 export const sampleWineCourse: CourseJSON = {
   name: 'Introduction to Wine Tasting',
+  backgroundKnowledge: [
+    { term: 'Tannin', type: 'vocabulary' },
+    { term: 'Terroir', type: 'concept' },
+    { term: 'Aroma vs Bouquet', type: 'vocabulary' },
+  ],
   concepts: [
     {
       name: 'Wine Varieties',
@@ -46,6 +51,11 @@ export const sampleWineCourse: CourseJSON = {
 
 export const sampleProgrammingCourse: CourseJSON = {
   name: 'TypeScript Fundamentals',
+  backgroundKnowledge: [
+    { term: 'Type System', type: 'concept' },
+    { term: 'Compiler', type: 'vocabulary' },
+    { term: 'Type Inference', type: 'concept' },
+  ],
   concepts: [
     {
       name: 'Type System',
@@ -113,13 +123,14 @@ export function createMockCourseProgress(
     id: 'test-progress-id',
     user_id: 'test-user-id',
     course_id: 'test-course-id',
-    current_phase: 'high-level',
+    current_phase: 'initialization',
     current_module: 0,
     current_lesson: 0,
     current_concept: null,
     session_memory: null,
     performance: null,
     concepts_progress: null,
+    background_knowledge_progress: null,
     started_at: new Date().toISOString(),
     last_accessed_at: new Date().toISOString(),
     completed_at: null,

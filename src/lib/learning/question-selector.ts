@@ -5,8 +5,8 @@
  * Based on: .docs/requirements/interactive-learning-requirements.md FR-LF-2, FR-LF-4
  */
 
-import { conceptLearningPrompts, highLevelPrompts } from '@/ai/prompts';
-import { Concept, ConceptProgressTracking, CourseJSON, CourseProgress } from '@/types/course';
+import { backgroundKnowledgePrompts, conceptLearningPrompts } from '@/ai/prompts';
+import { BackgroundKnowledgeProgress, Concept, ConceptProgressTracking, CourseJSON, CourseProgress } from '@/types/course';
 import { openai } from '@ai-sdk/openai';
 import { streamText } from 'ai';
 import { QuestionData, SpecialQuestionTrigger } from './types';
@@ -26,12 +26,12 @@ export async function selectNextQuestion(
 
   switch (current_phase) {
     case 'initialization':
-      // Initialization phase should start with high-level questions
+      // Initialization phase should start with background knowledge questions
       // This is the first question when a course is started
-      return generateHighLevelQuestion(course, progress, depth, existingUnderstanding, timeAvailable, recentContext);
+      return generateBackgroundKnowledgeQuestion(course, progress, depth, existingUnderstanding, timeAvailable, recentContext);
 
-    case 'high-level':
-      return generateHighLevelQuestion(course, progress, depth, existingUnderstanding, timeAvailable, recentContext);
+    case 'background-knowledge':
+      return generateBackgroundKnowledgeQuestion(course, progress, depth, existingUnderstanding, timeAvailable, recentContext);
 
     case 'concept-learning':
       return generateConceptQuestion(current_concept!, course, progress, depth, existingUnderstanding, timeAvailable, recentContext);
@@ -60,6 +60,115 @@ export async function selectNextQuestion(
     default:
       throw new Error(`Unknown phase: ${current_phase}`);
   }
+}
+
+/**
+ * Get background knowledge items with comprehension below threshold
+ * Returns items sorted by comprehension (lowest first)
+ */
+export function getUnmasteredBackgroundKnowledge(
+  backgroundKnowledgeProgress: Record<string, BackgroundKnowledgeProgress>,
+  threshold: number = 0.8
+): Array<{ term: string; type: 'vocabulary' | 'concept' }> {
+  return Object.entries(backgroundKnowledgeProgress)
+    .filter(([, bgProg]) => bgProg.currentComprehension < threshold)
+    .sort((a, b) => a[1].currentComprehension - b[1].currentComprehension)
+    .map(([, bgProg]) => ({ term: bgProg.term, type: bgProg.type }));
+}
+
+/**
+ * Generate background knowledge question
+ */
+async function generateBackgroundKnowledgeQuestion(
+  course: CourseJSON,
+  progress: CourseProgress,
+  depth: string,
+  existingUnderstanding: string,
+  timeAvailable: string,
+  recentContext: Array<{ role: string; content: string; targetTopic?: string; messageType?: string }> = []
+): Promise<QuestionData> {
+  const backgroundKnowledgeProgress = progress.background_knowledge_progress || {};
+
+  // Get unmastered background knowledge items (comprehension < 0.8)
+  let unmasteredItems = getUnmasteredBackgroundKnowledge(backgroundKnowledgeProgress);
+
+  // If no unmastered items BUT we have the full course background knowledge list,
+  // check for terms that haven't been started yet
+  if (unmasteredItems.length === 0) {
+    const allItems = course.backgroundKnowledge || [];
+    if (allItems.length === 0) {
+      throw new Error('No background knowledge items defined in course');
+    }
+
+    // Find items from course that haven't been started yet
+    const unstartedItems = allItems.filter(
+      item => !backgroundKnowledgeProgress[item.term]
+    );
+
+    if (unstartedItems.length > 0) {
+      unmasteredItems = unstartedItems;
+    } else {
+      // All items are started AND mastered - phase transition should happen
+      throw new Error('All background knowledge items mastered - phase transition required');
+    }
+  }
+
+  // Select random item from worst 3
+  const itemsToFocus = unmasteredItems.slice(0, 3);
+  const targetItem = itemsToFocus[Math.floor(Math.random() * itemsToFocus.length)];
+
+  // Extract history for this specific term
+  const sessionMemory = progress.session_memory?.messages || [];
+  const termHistory = sessionMemory
+    .filter(msg =>
+      msg.targetBackgroundTerm === targetItem.term &&
+      msg.messageType !== 'feedback'
+    )
+    .slice(-6);
+
+  // Generate question using background knowledge prompts
+  const systemPrompt = backgroundKnowledgePrompts.questionSystem(
+    targetItem.term,
+    targetItem.type,
+    course.name,
+    existingUnderstanding,
+    depth,
+    timeAvailable
+  );
+
+  const messages = [
+    { role: 'system' as const, content: systemPrompt },
+    ...termHistory.map(msg => ({ role: msg.role as 'user' | 'assistant', content: msg.content })),
+    {
+      role: 'user' as const,
+      content: termHistory.length > 0
+        ? `Ask me another question to assess my understanding of "${targetItem.term}".`
+        : `Ask me a question to assess my understanding of "${targetItem.term}".`,
+    },
+  ];
+
+  const { textStream } = streamText({
+    model: openai('gpt-5-nano'),
+    messages,
+    providerOptions: {
+      openai: {
+        reasoningEffort: 'medium',
+        textVerbosity: 'low',
+      },
+    },
+  });
+
+  let question = '';
+  for await (const chunk of textStream) {
+    question += chunk;
+  }
+
+  return {
+    question: question.trim(),
+    questionType: 'background-knowledge',
+    targetBackgroundTerm: targetItem.term,
+    backgroundType: targetItem.type,
+  };
 }
 
 /**
@@ -111,104 +220,6 @@ export function getUnmasteredHighLevelTopics(
 
   // Fallback to all topics if everything is mastered (unlikely in high-level)
   return unmasteredTopics.length > 0 ? unmasteredTopics : allTopics;
-}
-
-/**
- * Generate high-level overview question
- */
-async function generateHighLevelQuestion(
-  course: CourseJSON,
-  progress: CourseProgress,
-  depth: string,
-  existingUnderstanding: string,
-  timeAvailable: string,
-  recentContext: Array<{ role: string; content: string; targetTopic?: string; messageType?: string }> = []
-): Promise<QuestionData> {
-  // Filter topics by comprehension (returns sorted by lowest comprehension first)
-  const unmasteredTopics = getUnmasteredHighLevelTopics(
-    progress.concepts_progress || {},
-    course.concepts
-  );
-
-  // Random selection from worst 3 topics
-  const topicsToFocus = unmasteredTopics.slice(0, 3);
-
-  if (topicsToFocus.length === 0) {
-    throw new Error('No topics available for high-level question');
-  }
-
-  const targetTopic = topicsToFocus[Math.floor(Math.random() * topicsToFocus.length)];
-
-  // Extract topic-specific history - STRICT: Messages MUST have metadata
-  const sessionMemory = progress.session_memory?.messages || [];
-
-  // Validate all messages have required metadata (no legacy data allowed)
-  const invalidMessages = sessionMemory.filter(msg =>
-    msg.messageType !== 'feedback' && (!msg.targetTopic || !msg.messageType)
-  );
-
-  if (invalidMessages.length > 0) {
-    throw new Error(
-      `Invalid session_memory: ${invalidMessages.length} messages missing targetTopic or messageType. ` +
-      'Delete progress and recreate to continue.'
-    );
-  }
-
-  const topicHistory = sessionMemory
-    .filter(msg => msg.targetTopic === targetTopic && msg.messageType !== 'feedback')
-    .slice(-10);
-
-  // Generate question using highLevelPrompts with filtered topics and user preferences
-  const systemPrompt = highLevelPrompts.questionSystem(
-    course.name,
-    [targetTopic],
-    existingUnderstanding,
-    depth,
-    timeAvailable
-  );
-
-  const messages = [
-    { role: 'system' as const, content: systemPrompt },
-    ...recentContext.map(msg => ({ role: msg.role as 'user' | 'assistant', content: msg.content })),
-    ...topicHistory.map(msg => ({ role: msg.role as 'user' | 'assistant', content: msg.content })),
-    {
-      role: 'user' as const,
-      content: topicHistory.length > 0
-        ? `Here are recent questions you've already asked on this topic, along with my answers. Please ask me an appropriate new question that will help further my understanding.`
-        : `Ask me a question about ${targetTopic}.`,
-    },
-  ];
-
-  const { textStream } = streamText({
-    model: openai('gpt-5-nano'),
-    messages,
-    providerOptions: {
-      openai: {
-        reasoningEffort: 'medium',
-        textVerbosity: 'low',
-      },
-    },
-  });
-
-  let question = '';
-  for await (const chunk of textStream) {
-    question += chunk;
-  }
-
-  const conceptForTopic = course.concepts.find((c) =>
-    c['high-level'].includes(targetTopic)
-  );
-
-  if (!conceptForTopic) {
-    throw new Error(`No concept found for topic: ${targetTopic}`);
-  }
-
-  return {
-    question: question.trim(),
-    questionType: 'high-level',
-    concept: conceptForTopic.name,
-    targetTopic,
-  };
 }
 
 /**
