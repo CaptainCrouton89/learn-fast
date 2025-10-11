@@ -289,5 +289,12 @@ See [@/lib/learning/comprehension-evaluator.ts](../src/lib/learning/comprehensio
 ### Progress Tracking
 See [@/lib/learning/progress-tracker.ts](../src/lib/learning/progress-tracker.ts)
 
+**Comprehension Score Algorithm**:
+The system uses an **Exponential Moving Average (EMA)** to track comprehension over time:
+- Formula: `new_score = α × latest_comprehension + (1 - α) × previous_score`
+- Alpha (α) = 0.6 (60% weight on new score, 40% on previous)
+- More responsive to recent performance than simple averages
+- Applied to both topic comprehension and background knowledge progress
+
 ### Phase Transitions
 See [@/lib/learning/phase-manager.ts](../src/lib/learning/phase-manager.ts)

@@ -1,0 +1,217 @@
+
+> learn-fast@0.1.0 dev /Users/silasrhyneer/Code/learning/learn-fast
+> lsof -ti:3000 | xargs kill -9 2>/dev/null || true && next dev --turbopack
+
+ ⚠ Warning: Next.js inferred your workspace root, but it may not be correct.
+ We detected multiple lockfiles and selected the directory of /Users/silasrhyneer/pnpm-lock.yaml as the root directory.
+ To silence this warning, set `turbopack.root` in your Next.js config, or consider removing one of the lockfiles if it's not needed.
+   See https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack#root-directory for more information.
+ Detected additional lockfiles: 
+   * /Users/silasrhyneer/Code/learning/learn-fast/pnpm-lock.yaml
+
+   ▲ Next.js 15.5.4 (Turbopack)
+   - Local:        http://localhost:3000
+   - Network:      http://172.20.10.9:3000
+   - Environments: .env.local
+
+ ✓ Starting...
+ ✓ Compiled middleware in 230ms
+ ✓ Ready in 1028ms
+ ○ Compiling /learn/[courseId] ...
+ ✓ Compiled /learn/[courseId] in 2.1s
+ GET /learn/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e 200 in 3158ms
+ ○ Compiling /favicon.ico ...
+ ✓ Compiled /favicon.ico in 576ms
+ GET /favicon.ico?favicon.0b3bf435.ico 200 in 759ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e 200 in 1846ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/progress 200 in 1931ms
+ GET /learn/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e 200 in 626ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e 200 in 420ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/progress 200 in 505ms
+ GET /learn/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e 200 in 612ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e 200 in 467ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/progress 200 in 499ms
+ ✓ Compiled /api/courses/[courseId]/learn/question in 236ms
+[QUESTION] Generating new question, session has 0 messages
+Get question error: TypeError: Cannot read properties of undefined (reading 'toFixed')
+    at <unknown> (src/lib/learning/question-selector.ts:94:109)
+    at Array.map (<anonymous>)
+    at generateBackgroundKnowledgeQuestion (src/lib/learning/question-selector.ts:94:64)
+    at selectNextQuestion (src/lib/learning/question-selector.ts:34:14)
+    at GET (src/app/api/courses/[courseId]/learn/question/route.ts:217:46)
+  92 |   // Get unmastered background knowledge items (comprehension < 0.8)
+  93 |   let unmasteredItems = getUnmasteredBackgroundKnowledge(backgroundKnowledgeProgress);
+> 94 |   console.log('[BG-SELECT] Unmastered items:', unmasteredItems.map(i => `${i.term}:${i.currentComprehension.toFixed(2)}`));
+     |                                                                                                             ^
+  95 |
+  96 |   // If no unmastered items BUT we have the full course background knowledge list,
+  97 |   // check for terms that haven't been started yet
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/learn/question 500 in 2091ms
+[QUESTION] Generating new question, session has 0 messages
+Get question error: TypeError: Cannot read properties of undefined (reading 'toFixed')
+    at <unknown> (src/lib/learning/question-selector.ts:94:109)
+    at Array.map (<anonymous>)
+    at generateBackgroundKnowledgeQuestion (src/lib/learning/question-selector.ts:94:64)
+    at selectNextQuestion (src/lib/learning/question-selector.ts:34:14)
+    at GET (src/app/api/courses/[courseId]/learn/question/route.ts:217:46)
+  92 |   // Get unmastered background knowledge items (comprehension < 0.8)
+  93 |   let unmasteredItems = getUnmasteredBackgroundKnowledge(backgroundKnowledgeProgress);
+> 94 |   console.log('[BG-SELECT] Unmastered items:', unmasteredItems.map(i => `${i.term}:${i.currentComprehension.toFixed(2)}`));
+     |                                                                                                             ^
+  95 |
+  96 |   // If no unmastered items BUT we have the full course background knowledge list,
+  97 |   // check for terms that haven't been started yet
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/learn/question 500 in 757ms
+ GET /learn/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e 200 in 752ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e 200 in 509ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/progress 200 in 587ms
+[QUESTION] Generating new question, session has 0 messages
+[BG-SELECT] Unmastered items: [ 'organelle:unstarted' ]
+[BG-SELECT] Selected: organelle from [ 'organelle' ]
+[QUESTION] Generated: background-knowledge organelle
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/learn/question 200 in 5788ms
+[QUESTION] Last message check: {
+  role: 'assistant',
+  messageType: 'question',
+  hasContent: true,
+  timestamp: '2025-10-11T19:48:44.282Z'
+}
+[QUESTION] Returning existing unanswered question from session_memory
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/learn/question 200 in 675ms
+ ✓ Compiled in 83ms
+ ✓ Compiled in 78ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e 200 in 856ms
+[QUESTION] Last message check: {
+  role: 'assistant',
+  messageType: 'question',
+  hasContent: true,
+  timestamp: '2025-10-11T19:52:04.060Z'
+}
+[QUESTION] Returning existing unanswered question from session_memory
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/learn/question 200 in 915ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/progress 200 in 1042ms
+ ✓ Compiled in 67ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/progress 200 in 486ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e 200 in 538ms
+ GET /learn/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e 200 in 884ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e 200 in 543ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/progress 200 in 618ms
+[QUESTION] Generating new question, session has 0 messages
+[BG-SELECT] Unstarted items: [
+  'macromolecule',
+  'diffusion',
+  'prokaryote',
+  'eukaryote',
+  'structure-function relationship',
+  'cell theory'
+]
+[BG-SELECT] Unmastered started items: [ 'organelle:unstarted' ]
+[BG-SELECT] Using unstarted items (priority over low-scoring started)
+[BG-SELECT] Selected: diffusion from [ 'macromolecule', 'diffusion', 'prokaryote' ]
+[QUESTION] Generated: background-knowledge diffusion
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/learn/question 200 in 6697ms
+ GET /learn/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e 200 in 463ms
+ GET /favicon.ico?favicon.0b3bf435.ico 200 in 232ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/progress 200 in 507ms
+ GET /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e 200 in 589ms
+ ✓ Compiled /api/courses/[courseId]/learn/answer in 94ms
+ POST /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/learn/answer 200 in 7143ms
+ POST /api/courses/a65ce98a-d4c4-4e29-a5ba-25fc6c5d7d1e/learn/answer 200 in 5275ms
+ ⨯ [Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.31ws82ocump'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.31ws82ocump'
+}
+ ○ Compiling /_error ...
+ ✓ Compiled /_error in 753ms
+ ⨯ [Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.lr16yjzivet'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.lr16yjzivet'
+}
+[Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.31ws82ocump'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.31ws82ocump'
+}
+ ⨯ [Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.me46gkp7bo'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.me46gkp7bo'
+}
+[Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.gitlkjaivi9'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.gitlkjaivi9'
+}
+ ⨯ [Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.whxq6n9hu0f'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.whxq6n9hu0f'
+}
+ ⨯ [Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.iwws3s19tvj'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.iwws3s19tvj'
+}
+[Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.whxq6n9hu0f'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.whxq6n9hu0f'
+}
+ ⨯ [Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.cx2xl4kgrwl'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.cx2xl4kgrwl'
+}
+[Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.zaengpvh2wj'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.zaengpvh2wj'
+}
+ ⨯ [Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.pttouwjj10s'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.pttouwjj10s'
+}
+ ⨯ [Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.3es8wn7ht1l'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.3es8wn7ht1l'
+}
+[Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.pttouwjj10s'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.pttouwjj10s'
+}
+ ⨯ [Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.5ew67rluabs'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.5ew67rluabs'
+}
+[Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.w2h1u4lvyw'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.w2h1u4lvyw'
+}
+ ⨯ [Error: ENOENT: no such file or directory, open '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.6medkp88d2e'] {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/Users/silasrhyneer/Code/learning/learn-fast/.next/static/development/_buildManifest.js.tmp.6medkp88d2e'
+}

@@ -9,17 +9,16 @@ Interactive learning UI components for the adaptive learning system.
 - **Data loading**: SWR hooks for initialization data (fixes React Strict Mode double-firing)
   - `useCourseMetadata(courseId)` - Loads course metadata (depth, timeAvailable, topic)
   - `useCourseProgress(courseId)` - Loads progress + session memory
+  - `useNextQuestion(courseId, shouldFetch)` - Controlled question fetching (prevents duplicate API calls)
   - Deduplication (2s window) prevents duplicate API calls in development
   - Error handling via SWR's `isError` state
-- **Question fetching**: Manual fetch to `/api/courses/[courseId]/learn/question` (GET)
-  - NOT using SWR because it has side effects (generates new questions)
+- **Question fetching**: Triggered via `shouldFetchQuestion` state flag (not automatic)
   - Server-side deduplication via session_memory (returns unanswered questions)
 - Submits answers to `/api/courses/[courseId]/learn/answer` (POST with SSE)
-- **Progress updates**: Optional `onProgressUpdate` callback sends `concepts_progress`, `current_concept`, `current_phase` to parent on metadata events
-- **Concept tracking**:
-  - Uses `questionData.concept` field as source of truth, falls back to `currentConcept` prop
-  - Background-knowledge questions: Concept is optional (sends `null` to API)
-  - Concept-specific questions: Concept is required (throws if missing on submit)
+- **Progress updates**: Optional `onProgressUpdate` callback sends `concepts_progress`, `current_concept`, `current_phase`, `background_knowledge_progress` to parent on metadata events
+- **Question data structure**:
+  - Background knowledge questions: `{ questionType: 'background-knowledge', targetBackgroundTerm, backgroundType }`
+  - Concept questions: `{ questionType: 'concept', concept, targetTopic }`
 - **Conversation history**: Backend `session_memory` is the single source of truth
   - Loaded via SWR on mount
   - Messages hydrated from `session_memory.messages` array on initialization
@@ -39,16 +38,34 @@ Interactive learning UI components for the adaptive learning system.
 - All message components accept `onTextSelection` handler for context menu triggering
 
 **Progress Sidebar (`progress-sidebar.tsx`)**
-- Session stats: Questions answered today, avg comprehension, streak calculation
-- **Background knowledge tracking**: Dedicated section during initialization/background-knowledge phases
-  - Shows all terms from `course.backgroundKnowledge` array
-  - Individual comprehension progress bars (blue → green gradient as mastery increases)
+- Unified header: Course name + current phase badge + overall progress bar (0-100% across all 6 phases)
+- **Background knowledge tracking**: Visible during initialization + background-knowledge phases
+  - Scrollable list (max-h-60) of all terms from `course.backgroundKnowledge`
   - Sorted by comprehension (highest first)
+  - Progress bars with blue → green gradient (color transitions based on mastery)
   - Visual states: mastered (≥0.8, green checkmark), in-progress (circle icon), not started (muted)
-- Per-concept mastery: Topic comprehension average, due flashcard counting
-- Mastery animations: `animate-flash-green`, `animate-mastery-grow` on progress updates
-- Phase timeline: initialization → background-knowledge → concept-learning → memorization → connections → complete
-- **Phase skipping**: Alert with skip button (except complete phase), calls `onSkipPhase` callback to mark all items complete
+  - Term count: X/Y mastered
+- **Phase skipping**: Alert with skip button visible for all phases except complete
+  - Calls `onSkipPhase` callback to mark all items complete
+  - Warning text: "Skip this phase if you already know the material"
+- **Current concept display**: Visible during concept-learning/memorization/drawing-connections phases
+  - Shows **ONLY** the current concept (not a list)
+  - Highlighted card with primary border/background
+  - Circular progress indicator (0-100%) showing overall concept mastery
+  - Summary line: "X/Y topics mastered"
+  - **Individual topics section**: List showing each topic with:
+    - Progress bar background: Blue → green gradient (`rgb(59 130 246)` to `rgb(34 197 94)` at 20% opacity) based on comprehension
+    - Icons: mastered (≥0.8, green checkmark), in-progress (blue circle), not started (muted circle)
+    - Topic name with text wrapping
+    - Comprehension percentage on right (10px font)
+  - Due flashcards count (items with nextDuePosition ≤ globalPositionCounter)
+  - Mastery animations: `animate-flash-green`, `animate-mastery-grow` on progress updates
+- **Phase timeline**: Visual journey through 6 phases (initialization → background-knowledge → concept-learning → memorization → connections → complete)
+  - Past phases: filled circle with checkmark
+  - Current phase: outlined circle with phase icon + "In progress" label
+  - Future phases: muted circle with phase icon
+  - No connector lines between phases
+- **Responsive overflow**: All content uses `w-full max-w-full` + `min-w-0` + `break-words` for proper text wrapping
 
 **Context Menu (`context-menu.tsx`)**
 - Popover for text selection interactions (appears at selection bottom-left)
