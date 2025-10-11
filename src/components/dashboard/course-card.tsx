@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -10,9 +11,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { BookOpen, Clock, MoreVertical, Play, Trash2 } from "lucide-react";
+import { BookOpen, Clock, MoreVertical, Play, Trash2, FolderInput } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { CourseMetadata } from "@/types/course";
+import { MoveCourseDialog } from "./move-course-dialog";
 
 interface CourseCardProps {
   id: string;
@@ -33,6 +35,7 @@ interface CourseCardProps {
     completed_at?: string | null;
   };
   createdAt: string;
+  directoryPath?: string;
   onStart: () => void;
   onDelete: () => void;
 }
@@ -44,9 +47,11 @@ export function CourseCard({
   metadata,
   progress,
   createdAt,
+  directoryPath,
   onStart,
   onDelete,
 }: CourseCardProps) {
+  const [showMoveDialog, setShowMoveDialog] = useState(false);
   const isCompleted = !!progress?.completed_at;
   const hasStarted = progress && (progress.current_module > 0 || progress.current_lesson > 0);
 
@@ -94,6 +99,10 @@ export function CourseCard({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => setShowMoveDialog(true)}>
+                <FolderInput className="h-4 w-4 mr-2" />
+                Move to Folder
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={onDelete} className="text-destructive">
                 <Trash2 className="h-4 w-4 mr-2" />
                 Delete
@@ -153,6 +162,14 @@ export function CourseCard({
           </Button>
         </div>
       </CardFooter>
+
+      <MoveCourseDialog
+        courseId={id}
+        courseName={name}
+        currentPath={directoryPath}
+        open={showMoveDialog}
+        onOpenChange={setShowMoveDialog}
+      />
     </Card>
   );
 }

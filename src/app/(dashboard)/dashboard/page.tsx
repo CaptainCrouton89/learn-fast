@@ -4,9 +4,13 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CourseCard } from "@/components/dashboard/course-card";
 import { CreateCourseWizard } from "@/components/courses/create-course-wizard";
+import { DeleteCourseDialog } from "@/components/dashboard/delete-course-dialog";
+import { FolderSidebar } from "@/components/dashboard/folder-sidebar";
+import { FolderBreadcrumb } from "@/components/dashboard/folder-breadcrumb";
+import { CreateFolderDialog } from "@/components/dashboard/create-folder-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Plus, Search, Sparkles } from "lucide-react";
+import { Plus, Search, Sparkles, Folder } from "lucide-react";
 import { toast } from "sonner";
 import { useCourses } from "@/lib/swr/hooks";
 
@@ -14,13 +18,35 @@ export default function DashboardPage() {
   const router = useRouter();
   const { courses, isLoading, isError, mutate } = useCourses();
   const [searchQuery, setSearchQuery] = useState("");
+  const [currentFolderPath, setCurrentFolderPath] = useState("/");
   const [showWizard, setShowWizard] = useState(false);
+  const [showCreateFolderDialog, setShowCreateFolderDialog] = useState(false);
+  const [deleteDialog, setDeleteDialog] = useState<{
+    open: boolean;
+    courseId: string;
+    courseName: string;
+    isDeleting: boolean;
+  }>({
+    open: false,
+    courseId: "",
+    courseName: "",
+    isDeleting: false,
+  });
 
-  async function handleDelete(courseId: string) {
-    if (!confirm("Are you sure you want to delete this course?")) return;
+  function handleDeleteClick(courseId: string, courseName: string) {
+    setDeleteDialog({
+      open: true,
+      courseId,
+      courseName,
+      isDeleting: false,
+    });
+  }
+
+  async function handleDeleteConfirm() {
+    setDeleteDialog(prev => ({ ...prev, isDeleting: true }));
 
     try {
-      const response = await fetch(`/api/courses/${courseId}`, {
+      const response = await fetch(`/api/courses/${deleteDialog.courseId}`, {
         method: "DELETE",
       });
 
@@ -28,9 +54,16 @@ export default function DashboardPage() {
 
       toast.success("Course deleted");
       mutate();
+      setDeleteDialog({
+        open: false,
+        courseId: "",
+        courseName: "",
+        isDeleting: false,
+      });
     } catch (error) {
       console.error("Delete error:", error);
       toast.error("Failed to delete course");
+      setDeleteDialog(prev => ({ ...prev, isDeleting: false }));
     }
   }
 
@@ -38,9 +71,15 @@ export default function DashboardPage() {
     router.push(`/learn/${courseId}`);
   }
 
-  const filteredCourses = (courses || []).filter((course) =>
+  // Filter courses by search query (global search across all folders)
+  const searchedCourses = (courses || []).filter((course) =>
     course.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  // If searching, show all results. Otherwise, filter by current folder
+  const filteredCourses = searchQuery
+    ? searchedCourses
+    : searchedCourses.filter((course) => course.directory_path === currentFolderPath);
 
   const activeCourses = filteredCourses.filter(
     (course) => !course.course_progress?.[0]?.completed_at
@@ -65,28 +104,51 @@ export default function DashboardPage() {
               </p>
             </div>
 
-            <Button onClick={() => setShowWizard(true)} size="lg">
-              <Plus className="h-4 w-4 mr-2" />
-              New Course
-            </Button>
-          </div>
-
-          {/* Search */}
-          <div className="relative max-w-md">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              type="search"
-              placeholder="Search courses..."
-              className="pl-10"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
+            <div className="flex gap-2">
+              <Button onClick={() => setShowCreateFolderDialog(true)} variant="outline" size="lg">
+                <Folder className="h-4 w-4 mr-2" />
+                New Folder
+              </Button>
+              <Button onClick={() => setShowWizard(true)} size="lg">
+                <Plus className="h-4 w-4 mr-2" />
+                New Course
+              </Button>
+            </div>
           </div>
         </div>
       </header>
 
-      {/* Main content */}
-      <main className="container mx-auto px-4 py-8">
+      {/* Main content with sidebar */}
+      <div className="flex h-[calc(100vh-180px)]">
+        {/* Folder Sidebar */}
+        <FolderSidebar
+          currentPath={currentFolderPath}
+          onNavigate={setCurrentFolderPath}
+          onCreateFolder={() => setShowCreateFolderDialog(true)}
+          className="w-64 hidden lg:flex"
+        />
+
+        {/* Main content area */}
+        <main className="flex-1 overflow-auto">
+          <div className="container mx-auto px-4 py-6">
+            {/* Breadcrumb and Search */}
+            <div className="mb-6 space-y-4">
+              <FolderBreadcrumb
+                path={currentFolderPath}
+                onNavigate={setCurrentFolderPath}
+              />
+
+              <div className="relative max-w-md">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  type="search"
+                  placeholder={searchQuery ? "Searching all folders..." : "Search courses..."}
+                  className="pl-10"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
+            </div>
         {isLoading ? (
           <div className="text-center py-12">
             <p className="text-muted-foreground">Loading courses...</p>
@@ -132,8 +194,9 @@ export default function DashboardPage() {
                       metadata={course.metadata}
                       progress={course.course_progress?.[0]}
                       createdAt={course.created_at}
+                      directoryPath={course.directory_path}
                       onStart={() => handleStart(course.id)}
-                      onDelete={() => handleDelete(course.id)}
+                      onDelete={() => handleDeleteClick(course.id, course.name)}
                     />
                   ))}
                 </div>
@@ -156,8 +219,9 @@ export default function DashboardPage() {
                       metadata={course.metadata}
                       progress={course.course_progress?.[0]}
                       createdAt={course.created_at}
+                      directoryPath={course.directory_path}
                       onStart={() => handleStart(course.id)}
-                      onDelete={() => handleDelete(course.id)}
+                      onDelete={() => handleDeleteClick(course.id, course.name)}
                     />
                   ))}
                 </div>
@@ -174,9 +238,30 @@ export default function DashboardPage() {
             )}
           </div>
         )}
-      </main>
+          </div>
+        </main>
+      </div>
 
-      <CreateCourseWizard open={showWizard} onOpenChange={setShowWizard} />
+      <CreateCourseWizard
+        open={showWizard}
+        onOpenChange={setShowWizard}
+      />
+
+      <CreateFolderDialog
+        open={showCreateFolderDialog}
+        onOpenChange={setShowCreateFolderDialog}
+        parentPath={currentFolderPath}
+      />
+
+      <DeleteCourseDialog
+        open={deleteDialog.open}
+        onOpenChange={(open) =>
+          setDeleteDialog((prev) => ({ ...prev, open }))
+        }
+        courseName={deleteDialog.courseName}
+        onConfirm={handleDeleteConfirm}
+        isDeleting={deleteDialog.isDeleting}
+      />
     </div>
   );
 }
