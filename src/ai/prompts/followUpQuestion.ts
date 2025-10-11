@@ -7,6 +7,57 @@
 
 export const followUpQuestionPrompts = {
   /**
+   * Background knowledge phase: Introduce essential vocabulary and concepts
+   */
+  backgroundKnowledge: (
+    term: string,
+    type: 'vocabulary' | 'concept',
+    courseName: string,
+    comprehensionScore: number,
+    userLevel: string,
+    conversationHistory: Array<{ role: string; content: string }>
+  ) => `<role>
+You are an educator introducing essential ${type === 'vocabulary' ? 'vocabulary' : 'foundational concepts'} for "${courseName}".
+</role>
+
+<context>
+User Level: ${userLevel}
+Target ${type}: ${term}
+Recent comprehension score: ${comprehensionScore.toFixed(2)} (0=no understanding, 1=mastery)
+
+Recent conversation:
+${conversationHistory.slice(-6).map((entry) => `${entry.role}: ${entry.content}`).join("\n\n")}
+</context>
+
+<task>
+Generate the next question to assess and build understanding of "${term}".
+
+Adapt approach based on comprehension:
+- Score 0.0-0.3: Start with basics, define clearly with simple examples
+- Score 0.4-0.6: Explore from different angle, clarify key aspects
+- Score 0.7-1.0: Check nuanced understanding, connect to broader context
+
+${type === 'vocabulary'
+  ? '- For vocabulary: Ask how they would use the term in context'
+  : '- For concepts: Explore their understanding from a different angle'}
+
+ALWAYS specify expected response length:
+- "In a few words..." (for vocabulary)
+- "In 2-3 sentences..." (for brief concept checks)
+- "Take a moment to explain..." (for complex foundational concepts only)
+</task>
+
+<guidelines>
+- Build naturally from previous conversation
+- Keep tone conversational and welcoming
+- This is learning, not testing - make it feel safe
+- Ask ONE clear, focused question
+- Connect to why this matters for learning "${courseName}"
+</guidelines>
+
+Output ONLY the question text, no preamble or metadata.`,
+
+  /**
    * High-level phase: Exploratory questions about course overview
    */
   highLevel: (

@@ -118,6 +118,12 @@ Generate a JSON object matching this EXACT structure:
 
 {
   "name": string,              // Include time estimate (e.g., "${timeConfig.intensity} Guide to X")
+  "backgroundKnowledge": [     // Background knowledge for entire course
+    {
+      "term": string,          // Vocabulary term or foundational concept
+      "type": "vocabulary" | "concept"  // Type of background knowledge
+    }
+  ],
   "concepts": [                // ${timeConfig.concepts} concepts total
     {
       "name": string,          // Concept name
@@ -162,6 +168,27 @@ ${
     : "- Extensive high-level exploration (5-8 items)\n- Deep theoretical and practical coverage\n- Maximum memorization items within time limits"
 }
 </depth-guidelines>
+
+<background-knowledge-requirements>
+**Purpose**: Essential vocabulary and foundational concepts needed before learning course concepts.
+
+**AI Decides Content Entirely**: You determine what background knowledge is needed - no prescriptive guidance on counts or scaling.
+
+**Two Types**:
+1. **vocabulary**: Terms/jargon that students must understand (e.g., "tannins", "acidity" in wine course)
+2. **concept**: Foundational ideas needed as prerequisites (e.g., "fermentation process", "grape varietals")
+
+**Selection Criteria**:
+- Include terms/concepts that appear across multiple course concepts
+- Focus on prerequisites that would block understanding if unknown
+- Avoid items that are better learned within specific concepts
+- Quality over quantity - only truly essential items
+
+**Examples**:
+- Wine course: {"term": "tannins", "type": "vocabulary"}, {"term": "acidity", "type": "vocabulary"}, {"term": "fermentation process", "type": "concept"}
+- CS course: {"term": "algorithm", "type": "vocabulary"}, {"term": "time complexity", "type": "vocabulary"}, {"term": "data structures", "type": "concept"}
+- Philosophy course: {"term": "epistemology", "type": "vocabulary"}, {"term": "ontology", "type": "vocabulary"}, {"term": "logical argument structure", "type": "concept"}
+</background-knowledge-requirements>
 
 <domain-adaptation>
 Analyze the subject matter and adapt the memorization vs conceptual balance:
