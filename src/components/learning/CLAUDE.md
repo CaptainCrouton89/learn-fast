@@ -14,6 +14,9 @@ Interactive learning UI components for the adaptive learning system.
   - Error handling via SWR's `isError` state
 - **Question fetching**: Triggered via `shouldFetchQuestion` state flag (not automatic)
   - Server-side deduplication via session_memory (returns unanswered questions)
+- **Concept management**: Server-side only (no currentConcept prop)
+  - Question metadata includes concept when relevant
+  - Falls back to currentConcept prop from parent (passed from progress state)
 - Submits answers to `/api/courses/[courseId]/learn/answer` (POST with SSE)
 - **Progress updates**: Optional `onProgressUpdate` callback sends `concepts_progress`, `current_concept`, `current_phase`, `background_knowledge_progress` to parent on metadata events
 - **Question data structure**:

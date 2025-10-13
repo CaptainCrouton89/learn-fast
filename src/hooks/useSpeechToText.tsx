@@ -1,8 +1,15 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
-import { toast } from "sonner";
 import { AssemblyAIClient, ConnectionParams } from "@/lib/speech-to-text/assembly-ai-client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+
+// Extend Window interface for webkit compatibility
+declare global {
+  interface Window {
+    webkitAudioContext?: typeof AudioContext;
+  }
+}
 
 interface SpeechToTextState {
   isRecording: boolean;
@@ -141,7 +148,7 @@ export function useSpeechToText(onTranscription: (text: string) => void) {
       // Send audio data to AssemblyAI
       if (resourcesRef.current.assemblyClient) {
         try {
-          resourcesRef.current.assemblyClient.send(int16Data.buffer);
+          resourcesRef.current.assemblyClient.send(int16Data.buffer as ArrayBuffer);
         } catch (error) {
           handleError(
             error instanceof Error ? error : new Error('Audio streaming failed'),

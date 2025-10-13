@@ -3,7 +3,6 @@
  * Based on requirements: .docs/requirements/interactive-learning-requirements.md
  */
 
-import { ConceptProgressTracking } from '@/types/course';
 
 // ============================================================================
 // Question Types
@@ -153,9 +152,9 @@ export type LearningAction =
 
 export interface PhaseTransitionCheck {
   shouldTransition: boolean;
-  nextPhase?: string;
+  nextPhase?: LearningPhase;
   reason?: string;
-  nextConcept?: string;  // Concept to transition to (for background-knowledge → concept-learning transition)
+  nextConcept?: string; // Concept to transition to (for background-knowledge → concept-learning transition)
 }
 
 export type LearningPhase =

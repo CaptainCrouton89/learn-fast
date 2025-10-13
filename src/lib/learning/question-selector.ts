@@ -345,13 +345,19 @@ async function generateConceptQuestion(
   // Extract topic-specific history - STRICT: Messages MUST have metadata
 
   // Validate all messages have required metadata (no legacy data allowed)
-  const invalidMessages = sessionMemory.filter(msg =>
-    msg.messageType !== 'feedback' && (!msg.targetTopic || !msg.messageType)
-  );
+  // Messages must have messageType AND one of: targetTopic, targetBackgroundTerm, or targetItem
+  const invalidMessages = sessionMemory.filter(msg => {
+    if (msg.messageType === 'feedback') {
+      return false; // Feedback messages don't need target fields
+    }
+    const hasMessageType = !!msg.messageType;
+    const hasTargetField = !!(msg.targetTopic || msg.targetBackgroundTerm || msg.targetItem);
+    return !hasMessageType || !hasTargetField;
+  });
 
   if (invalidMessages.length > 0) {
     throw new Error(
-      `Invalid session_memory: ${invalidMessages.length} messages missing targetTopic or messageType. ` +
+      `Invalid session_memory: ${invalidMessages.length} messages missing messageType or target field (targetTopic/targetBackgroundTerm/targetItem). ` +
       'Delete progress and recreate to continue.'
     );
   }

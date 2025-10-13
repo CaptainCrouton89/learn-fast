@@ -1,11 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/utils/supabase/server";
-import { CourseJSONSchema } from "@/types/course";
+import { getDevUser, shouldBypassAuth } from "@/lib/auth/dev-auth";
+import { checkPhaseTransition } from "@/lib/learning/phase-manager";
+import { initializeConceptItems, initializeConceptTopics } from "@/lib/learning/progress-tracker";
 import { selectNextQuestion } from "@/lib/learning/question-selector";
 import type { CourseProgress } from "@/types/course";
-import { shouldBypassAuth, getDevUser } from "@/lib/auth/dev-auth";
-import { checkPhaseTransition } from "@/lib/learning/phase-manager";
-import { initializeConceptTopics, initializeConceptItems } from "@/lib/learning/progress-tracker";
+import { CourseJSONSchema } from "@/types/course";
+import { createClient } from "@/utils/supabase/server";
+import { NextRequest, NextResponse } from "next/server";
 
 /**
  * GET /api/courses/[courseId]/learn/question
@@ -112,8 +112,8 @@ export async function GET(
           if (lastMessage.targetItem === 'placeholder') {
             // Skip this placeholder question and generate a new one below
             console.log('Skipping placeholder flashcard question, generating new one');
-          } else if (lastMessage.questionType === 'synthesis') {
-            // Synthesis question (drawing-connections)
+          } else if (lastMessage.targetItem.startsWith('scenario_')) {
+            // Synthesis question (drawing-connections) - identified by scenario_ prefix
             restoredQuestion = {
               question: lastMessage.content,
               questionType: 'synthesis' as const,

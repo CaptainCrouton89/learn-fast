@@ -541,7 +541,9 @@ export function ProgressSidebar({
                 <div className="space-y-2 w-full max-w-full">
                   <h4 className="text-xs font-semibold text-muted-foreground">Topics</h4>
                   <div className="space-y-2 w-full max-w-full">
-                    {currentConceptWithTopics.topicsWithProgress.map((topic) => (
+                    {currentConceptWithTopics.topicsWithProgress
+                      .sort((a, b) => b.comprehension - a.comprehension)
+                      .map((topic) => (
                       <div
                         key={topic.name}
                         className="relative overflow-hidden rounded-md text-xs w-full max-w-full"
@@ -557,6 +559,15 @@ export function ProgressSidebar({
                           />
                           <div className="flex-1 bg-muted/50" />
                         </div>
+
+                        {/* 80% Threshold Line - green if past, blue if not */}
+                        <div
+                          className="absolute top-0 bottom-0 w-px -translate-y-1 h-[calc(100%+0.5rem)]"
+                          style={{
+                            left: '80%',
+                            backgroundColor: topic.comprehension >= 0.8 ? 'rgb(34 197 94)' : 'rgb(59 130 246)'
+                          }}
+                        />
 
                         {/* Content */}
                         <div className="relative flex items-center gap-2 p-2 min-w-0">

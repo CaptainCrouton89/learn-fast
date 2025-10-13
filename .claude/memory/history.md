@@ -1,7 +1,40 @@
 ---
 created: 2025-10-09T22:16:40.064Z
-last_updated: 2025-10-13T01:54:00.697Z
+last_updated: 2025-10-13T02:27:27.512Z
 ---
+## 2025-10-13: fixed phase transition bugs causing PHASE_MISMATCH and session_memory validation errors
+
+- fixed question-selector.ts to handle phase transitions properly
+  - added logic to clear/reset question metadata when transitioning to new phase
+  - improved session_memory validation to be more lenient with historical messages
+  - ensured new phase starts with fresh topic selection instead of relying on previous phase's topic
+- updated answer route to handle phase transitions and question generation
+  - improved flow when phase changes during answer processing
+  - added better error handling for phase mismatches
+  - ensured follow-up question generation accounts for phase transitions
+- enhanced progress-tracker.ts phase transition logic
+  - improved phase change detection and handling
+  - better synchronization between phase state and question selection
+  - added safeguards for edge cases during transitions
+- updated learning-canvas.tsx and CLAUDE.md with phase transition behavior notes
+
+## 2025-10-13: fixed text input behavior after answer submission
+
+- modified src/components/learning/learning-canvas.tsx to keep text input focused and enabled during answer processing
+  - removed disabled state from textarea during streaming
+  - only submit button is disabled, not the text entry field
+- updated src/lib/learning/progress-tracker.ts with improved progress tracking logic
+  - enhanced SM-2 state management
+  - refined phase transition handling
+
+## 2025-10-13: fixed progress tracker to start at actual score instead of zero
+
+- modified updateConceptProgress in src/lib/learning/progress-tracker.ts to start at first score instead of exponential moving average from zero
+  - changed logic to set initial_mastery = score when no progress exists yet
+  - prevents requiring multiple perfect answers to test out on first question
+  - maintains exponential moving average for subsequent questions
+- updated learning-canvas.tsx to use modified progress tracking behavior
+
 ## 2025-10-13: updated learning canvas UI: removed phase badges and changed message icons
 
 - removed phase/question type badges from learning canvas questions
@@ -213,36 +246,3 @@ last_updated: 2025-10-13T01:54:00.697Z
   - updated src/app/(dashboard)/dashboard/page.tsx (4 line changes)
   - updated src/app/(dashboard)/learn/[courseId]/page.tsx (9 line changes)
 - updated documentation
-  - updated src/components/learning/CLAUDE.md (10 line changes)
-  - updated src/lib/learning/CLAUDE.md (3 line changes)
-  - reorganized .claude/memory/history.md (360 line changes)
-
-## 2025-10-12: refactored answer endpoint to use split architecture with parallel evaluation
-
-- removed combined-feedback-question prompt in favor of separate evaluation streams
-  - deleted src/ai/prompts/combined-feedback-question.ts
-  - updated src/ai/prompts/index.ts to remove combined prompt export
-- enhanced parallel evaluator for streaming SSE architecture
-  - added streaming feedback and score extraction to src/lib/learning/parallel-evaluator.ts
-  - implemented 6-phase answer flow: parallel AI calls → feedback stream → score → DB ops → follow-up question → metadata
-- updated answer endpoint to implement split architecture
-  - modified src/app/api/courses/[courseId]/learn/answer/route.ts with SSE streaming
-  - updated CLAUDE.md documentation for answer endpoint flow
-- improved UI components for better UX
-  - enhanced src/components/dashboard/course-card.tsx with folder organization
-  - updated src/components/learning/progress-sidebar.tsx for better progress display
-  - refined src/app/(dashboard)/learn/[courseId]/page.tsx layout
-- refined AI prompts for clearer evaluation
-  - updated src/ai/prompts/backgroundKnowledge.ts
-  - improved src/ai/prompts/conceptLearning.ts
-  - enhanced src/ai/prompts/memorization/flashcard.ts
-- added skip-phase functionality
-  - implemented src/app/api/courses/[courseId]/skip-phase/route.ts
-
-## 2025-10-12: redesigned course card UI with full-width layout and reduced spacing
-
-- converted course cards from grid layout to full-width rows in src/components/dashboard/course-card.tsx
-  - removed grid classes from parent container
-  - made cards extend full width with horizontal layout
-  - reduced vertical spacing and padding throughout
-  - tightened card header and content spacing for less airy appearance

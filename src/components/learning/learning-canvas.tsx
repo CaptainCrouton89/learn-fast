@@ -976,7 +976,7 @@ export function LearningCanvas({
           onChange={(e) => setAnswer(e.target.value)}
           placeholder={currentQuestion ? "Type your answer here..." : "Loading question..."}
           className="min-h-[120px] resize-none mb-3"
-          disabled={isSubmitting || !currentQuestion}
+          disabled={!currentQuestion}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && answer.trim() && !isSubmitting && currentQuestion) {
               e.preventDefault();

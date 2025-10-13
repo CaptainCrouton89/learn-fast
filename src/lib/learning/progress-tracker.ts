@@ -105,10 +105,17 @@ export async function autoSaveProgress(params: {
       timestamp: new Date(),
     });
 
-    // Update current comprehension (use exponential moving average)
-    const alpha = 0.6;
-    bgProgress.currentComprehension =
-      alpha * comprehension + (1 - alpha) * bgProgress.currentComprehension;
+    // Update current comprehension
+    // For first attempt, use the score directly. Otherwise use exponential moving average.
+    if (bgProgress.attempts.length === 1) {
+      // First attempt - set directly to allow immediate testing out
+      bgProgress.currentComprehension = comprehension;
+    } else {
+      // Subsequent attempts - use exponential moving average
+      const alpha = 0.6;
+      bgProgress.currentComprehension =
+        alpha * comprehension + (1 - alpha) * bgProgress.currentComprehension;
+    }
 
     // Update performance metrics
     const performanceMetrics = typedProgress.performance;
@@ -329,12 +336,19 @@ function updateTopicProgress(
   const topicProgress = conceptProgress.topicProgress[targetTopic];
   topicProgress.attempts.push(attempt);
 
-  // Update current comprehension (use exponential moving average)
-  // New score has 60% weight, previous has 40% - more responsive to recent performance
-  const alpha = 0.6;
-  topicProgress.currentComprehension =
-    alpha * attempt.aiResponse.comprehension +
-    (1 - alpha) * topicProgress.currentComprehension;
+  // Update current comprehension
+  // For first attempt, use the score directly. Otherwise use exponential moving average.
+  if (topicProgress.attempts.length === 1) {
+    // First attempt - set directly to allow immediate testing out
+    topicProgress.currentComprehension = attempt.aiResponse.comprehension;
+  } else {
+    // Subsequent attempts - use exponential moving average
+    // New score has 60% weight, previous has 40% - more responsive to recent performance
+    const alpha = 0.6;
+    topicProgress.currentComprehension =
+      alpha * attempt.aiResponse.comprehension +
+      (1 - alpha) * topicProgress.currentComprehension;
+  }
 }
 
 /**

@@ -496,11 +496,24 @@ export async function POST(
                     throw new Error('Failed to fetch updated progress');
                   }
 
+                  // Use the NEW concept from transition if available, otherwise fall back to current concept
+                  const conceptForQuestion = transitionCheck?.nextConcept || concept;
+
+                  if (!conceptForQuestion) {
+                    throw new Error('Cannot generate concept-learning question without a concept');
+                  }
+
+                  // Get the concept data for the NEW concept
+                  const conceptDataForQuestion = courseData.concepts.find(
+                    (c) => c.name === conceptForQuestion
+                  );
+
                   // Use centralized topic selection logic via generateConceptQuestion
                   // This will give us the correct target topic using the same algorithm
+                  // NOTE: Don't pass topic in recentAnswerContext when transitioning - let it pick the first topic
                   const recentAnswerContext: RecentAnswerContext = {
-                    concept,
-                    topic: targetTopic,
+                    concept: conceptForQuestion,
+                    topic: transitionCheck?.shouldTransition ? undefined : targetTopic,  // Clear topic on transition
                     score: comprehension,
                     sessionMemory: updatedMessages
                   };
@@ -520,7 +533,7 @@ export async function POST(
 
                   // Get unmastered topics for the prompt (but use centralized target selection)
                   const freshProgressTyped = freshProgress as unknown as CourseProgress;
-                  const conceptProgress = freshProgressTyped.concepts_progress?.[concept];
+                  const conceptProgress = freshProgressTyped.concepts_progress?.[conceptForQuestion];
                   const unmasteredTopics = conceptProgress?.topicProgress
                     ? Object.entries(conceptProgress.topicProgress)
                         .filter(([, topicProg]: [string, any]) => topicProg.currentComprehension < 0.8)
@@ -529,8 +542,8 @@ export async function POST(
                     : [];
 
                   questionSystemPrompt = followUpQuestionPrompts.conceptLearning(
-                    concept,
-                    currentConcept?.["high-level"] || [],
+                    conceptForQuestion,
+                    conceptDataForQuestion?.["high-level"] || [],
                     unmasteredTopics,
                     comprehension,
                     userLevel,
@@ -586,6 +599,52 @@ export async function POST(
                   break;
                 }
 
+                case 'drawing-connections': {
+                  // Fetch fresh progress data after database operations for accurate scenario selection
+                  const { data: freshProgress } = await supabase
+                    .from("course_progress")
+                    .select("*")
+                    .eq("course_id", courseId)
+                    .eq("user_id", user.id)
+                    .single();
+
+                  if (!freshProgress) {
+                    throw new Error('Failed to fetch updated progress');
+                  }
+
+                  // Use centralized scenario selection logic
+                  const recentAnswerContext: RecentAnswerContext = {
+                    score: comprehension,
+                    sessionMemory: updatedMessages
+                  };
+
+                  const questionResult = await selectNextQuestion(
+                    freshProgress as unknown as CourseProgress,
+                    courseData,
+                    'Some - I know the basics', // depth
+                    'Some - I know the basics', // existingUnderstanding
+                    '30min', // timeAvailable
+                    [], // recentContext (we're using sessionMemory in recentAnswer instead)
+                    recentAnswerContext
+                  );
+
+                  // Extract the new target item from centralized selection
+                  newTargetItem = questionResult.targetItem;
+
+                  if (!newTargetItem) {
+                    throw new Error('Centralized selection did not return drawing connections scenario');
+                  }
+
+                  questionSystemPrompt = followUpQuestionPrompts.drawingConnections(
+                    course.name,
+                    courseData['drawing-connections'],
+                    comprehension,
+                    userLevel,
+                    updatedMessages
+                  );
+                  break;
+                }
+
                 default:
                   throw new Error(`Unsupported phase: ${phase}`);
               }
@@ -632,7 +691,9 @@ export async function POST(
                 followUpMetadata = { targetItem: newTargetItem };
               } else {
                 // Concept-learning, high-level, etc.
-                followUpMetadata = { targetTopic: newTargetTopic!, concept };
+                // Use nextConcept if transitioning, otherwise use current concept
+                const conceptForMetadata = transitionCheck?.nextConcept || concept;
+                followUpMetadata = { targetTopic: newTargetTopic!, concept: conceptForMetadata };
               }
 
               const finalMessages = [
@@ -680,12 +741,12 @@ export async function POST(
                     question: followUpQuestionText,
                     questionType: 'flashcard' as const,
                     targetItem: newTargetItem!,
-                    concept,
+                    concept: transitionCheck?.nextConcept || concept,
                   }
                 : {
                     question: followUpQuestionText,
                     questionType: 'concept' as const,
-                    concept: concept,
+                    concept: transitionCheck?.nextConcept || concept,
                     targetTopic: newTargetTopic!,
                   };
 

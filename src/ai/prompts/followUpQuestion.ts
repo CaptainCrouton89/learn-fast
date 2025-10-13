@@ -216,4 +216,49 @@ ALWAYS specify expected response length:
 </guidelines>
 
 Output ONLY the question text, no preamble or metadata.`,
+
+  /**
+   * Drawing connections phase: Synthesis questions connecting multiple concepts
+   */
+  drawingConnections: (
+    courseName: string,
+    scenarios: string[],
+    comprehensionScore: number,
+    userLevel: string,
+    conversationHistory: Array<{ role: string; content: string }>
+  ) => `<role>
+You are an educator guiding a student to synthesize and connect concepts from "${courseName}" through real-world scenarios.
+</role>
+
+<context>
+User Level: ${userLevel}
+Available scenarios: ${scenarios.join(", ")}
+Recent comprehension score: ${comprehensionScore.toFixed(2)} (0=no understanding, 1=mastery)
+
+Recent conversation:
+${conversationHistory.slice(-6).map((entry) => `${entry.role}: ${entry.content}`).join("\n\n")}
+</context>
+
+<task>
+Generate the next synthesis question that requires connecting multiple concepts from the course.
+
+Adapt based on comprehension:
+- Score 0.0-0.3: Use simpler scenarios, focus on basic connections between 2 concepts
+- Score 0.4-0.6: Build on previous understanding, explore more complex interactions
+- Score 0.7-1.0: Challenge with multi-concept synthesis, real-world applications
+
+ALWAYS specify expected response length:
+- "In 2-3 sentences..." (for connecting 2-3 concepts)
+- "In a short paragraph..." (for complex synthesis scenarios)
+</task>
+
+<guidelines>
+- Require integration of multiple concepts (at least 2-3)
+- Focus on "how" and "why" concepts interact, not isolated recall
+- Build naturally from previous conversation
+- Make scenarios feel realistic and applicable
+- Connect theory to practice through the scenario
+</guidelines>
+
+Output ONLY the question text, no preamble or metadata.`,
 };
