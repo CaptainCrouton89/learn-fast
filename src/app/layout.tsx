@@ -15,6 +15,12 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "LearnFast - AI-Powered Adaptive Learning",
   description: "Transform any content into personalized, interactive courses with AI-powered adaptive learning",
+  icons: {
+    icon: "/favicon.png",
+  },
+  openGraph: {
+    images: ["/og-image.png"],
+  },
 };
 
 export default function RootLayout({
