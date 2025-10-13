@@ -104,6 +104,9 @@ importers:
       ai:
         specifier: ^5.0.65
         version: 5.0.65(zod@4.1.12)
+      assemblyai:
+        specifier: ^4.16.1
+        version: 4.16.1
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -1274,6 +1277,10 @@ packages:
   aria-hidden@1.2.6:
     resolution: {integrity: sha512-ik3ZgC9dY/lYVVM++OISsaYDeg1tb0VtP5uL3ouh1koGOaUMDPpbFIei4JkFimWUFPn90sbMNMXQAIVOlnYKJA==}
     engines: {node: '>=10'}
+
+  assemblyai@4.16.1:
+    resolution: {integrity: sha512-gpcR1cIkCeJdV5RJN7Na4BTwfF6pHauIMQ+Hz2szdlQ+KY/rpsxdYa0ox0mBhrnqNR5YFctGJVvQUaTp9k3fPw==}
+    engines: {node: '>=18'}
 
   bail@2.0.2:
     resolution: {integrity: sha512-0xO6mYd7JB2YesxDKplafRpsiOzPt9V02ddPCLbY1xYGPOX24NTyN50qnUxgCPcSoYMhKpAuBTjQoRZCAkUDRw==}
@@ -3095,6 +3102,13 @@ snapshots:
   aria-hidden@1.2.6:
     dependencies:
       tslib: 2.8.1
+
+  assemblyai@4.16.1:
+    dependencies:
+      ws: 8.18.3
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
 
   bail@2.0.2: {}
 
