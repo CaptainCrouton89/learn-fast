@@ -61,6 +61,12 @@ Next.js 15.5.4 + React 19 + TypeScript + Tailwind v4 + Turbopack. Supabase (remo
 - SSE format: `data: {type, ...}\n\n` + `data: [DONE]\n\n`
 - Server-side conversation history in `session_memory` (source of truth)
 
+**Speech-to-Text:**
+- AssemblyAI integration for voice input
+- Client-side hooks in `src/hooks/useSpeechToText.tsx`
+- Real-time transcription via WebSocket streaming
+- UI components in `src/components/learning/voice-recording-button.tsx`
+
 **Course Structure** (`@/types/course.ts`):
 ```typescript
 CourseJSON {
@@ -86,6 +92,7 @@ CourseJSON {
 NEXT_PUBLIC_SUPABASE_URL=         # From Supabase project settings
 NEXT_PUBLIC_SUPABASE_ANON_KEY=    # From Supabase project settings
 OPENAI_API_KEY=                   # From platform.openai.com
+NEXT_PUBLIC_ASSEMBLYAI_API_KEY=   # From assemblyai.com/app/account
 
 # Development only (bypasses auth, uses service role to bypass RLS)
 NEXT_PUBLIC_DISABLE_AUTH=true     # Enables dev auth in @/lib/auth/dev-auth.ts
@@ -115,4 +122,4 @@ Quick start:
 
 ## Advice
 
-- If a conversation has just started and the request is ambiguous, check the {cwd}/.claude/memory/history.md for recent changes
+- If a conversation has just started and the request is ambiguous, check .claude/memory/history.md for recent changes

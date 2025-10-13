@@ -14,13 +14,22 @@ POST endpoint for submitting answers with streaming SSE feedback.
 - Feedback stream (text-delta) and score run in parallel
 - Score may arrive before/after/during text streaming
 
+**Phase Validation**: Strict anti-corruption guard (lines 112-147)
+- Maps question type to expected phase via `getExpectedPhaseFromQuestion()`
+- Special cases:
+  - `background-knowledge`: Valid in BOTH `initialization` AND `background-knowledge` phases
+  - `synthesis`: Maps to `drawing-connections` phase
+- Rejects answers if `questionData.questionType` doesn't match `progress.current_phase`
+- Returns `{error, code: "PHASE_MISMATCH"}` 400 status
+- Prevents stale question submissions after phase transitions
+
 ## 6-Phase Flow
 
-1. **Start parallel AI calls** - `evaluateAnswerParallel()`
-2. **Stream feedback** - Send `text-delta` events as available
-3. **Send score** - Send `score` event when ready (independent timing)
+1. **Validate phase** - Reject if question type doesn't match current phase
+2. **Start parallel AI calls** - `evaluateAnswerParallel()`
+3. **Stream feedback + score** - Send `text-delta` and `score` events independently
 4. **Database ops** - `autoSaveProgress()` + `recordFlashcardAttempt()` + phase transition check
-5. **Generate follow-up** - Stream `question-delta` events with anti-repetition logic
+5. **Generate follow-up** - **ALWAYS** `selectNextQuestion()` + stream `question-delta` events
 6. **Send metadata** - `metadata` event with `updatedProgress` + `questionData` + `[DONE]`
 
 ## SSE Event Types
@@ -31,10 +40,11 @@ score: {"type":"score","score":0.85}
 question-delta: {"type":"question-delta","content":"..."}
 metadata: {
   "type":"metadata",
+  "phase":"concept-learning",
   "transitioned":false,
   "newPhase":null,
-  "updatedProgress":{...},      // Real-time DB state
-  "questionData":{...}          // Complete QuestionData object
+  "updatedProgress":{...},
+  "questionData":{...}
 }
 [DONE]: data: [DONE]
 ```
@@ -45,30 +55,31 @@ metadata: {
 - `background-knowledge`: `targetBackgroundTerm`, `backgroundType`
 - `flashcard`: `targetItem`, `concept`
 - `concept/elaboration/connection`: `targetTopic`, `concept`
+- `synthesis`: `targetItem` (concept optional, phase: drawing-connections)
 
 Missing fields throw errors (no fallbacks).
 
 ## Follow-Up Question Logic
 
-**Anti-repetition** (concept-learning):
-- Filters last 3 topics from session history
-- Selects weakest unmastered topic not in recent questions
-- Updates `targetTopic` for next question
+**Centralized Selection** (ALL phases):
+- Every phase uses `selectNextQuestion()` with fresh DB data + `recentAnswerContext`
+- Phases: initialization, background-knowledge, high-level, concept-learning, memorization, drawing-connections
+- Anti-repetition via session_memory
+- NEVER manual selection - always defer to centralized algorithm
 
-**Phase-specific prompts**:
-- `initialization/background-knowledge` → background term follow-up
-- `high-level` → unmastered high-level topics
-- `concept-learning` → weakest unmastered concept topic (with anti-repetition)
-- `memorization` → flashcard review
-
-**Session memory persistence**:
-- All follow-up questions saved to `session_memory.messages`
-- Phase-specific metadata: `targetBackgroundTerm`, `targetItem`, or `targetTopic`
+**Phase-specific metadata saved to session_memory**:
+- `initialization`/`background-knowledge`: `targetBackgroundTerm`, `backgroundType`
+- `high-level`/`concept-learning`: `targetTopic`, `concept`
+- `memorization`: `targetItem`, `concept`
+- `drawing-connections`: `targetItem` only (synthesis questions)
 
 ## Common Mistakes
 
 **❌ Returning JSON**: This is an SSE endpoint
-**❌ Awaiting score before streaming text**: Both run in parallel
+**❌ Awaiting score before streaming**: Both run in parallel
 **❌ Not sending [DONE]**: Client waits indefinitely
 **❌ Wrong Content-Type**: Must be `text/event-stream`
 **❌ Missing required fields**: Throws error, no fallbacks
+**❌ Ignoring phase mismatch**: Frontend must refresh on `PHASE_MISMATCH` error
+**❌ Manual topic selection**: ALWAYS use centralized `selectNextQuestion()`
+**❌ Synthesis without targetItem**: Drawing-connections phase requires targetItem in questionData

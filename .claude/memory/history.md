@@ -1,248 +1,248 @@
 ---
 created: 2025-10-09T22:16:40.064Z
-last_updated: 2025-10-11T21:14:10.601Z
+last_updated: 2025-10-13T01:54:00.697Z
 ---
-## 2025-10-11: fixed concept-topic tracking bug in answer scoring
+## 2025-10-13: updated learning canvas UI: removed phase badges and changed message icons
 
-- investigated and fixed critical bug where all answers were incorrectly updating diffusion concept scores instead of the actual question's target concept
-  - root cause: answer/route.ts was using hardcoded 'diffusion' concept instead of extracting actual target from question metadata
-  - impacted SM-2 scheduling and progress tracking across all learning phases
-  - question/route.ts correctly tracked lastAskedQuestions with proper concept/topic data
-  - answer/route.ts failed to use this metadata when updating progress
-- implemented comprehensive fix across scoring and progress tracking system
-  - updated src/app/api/courses/[courseId]/learn/answer/route.ts to extract concept/topic from question metadata
-  - enhanced src/lib/learning/progress-tracker.ts with explicit concept/topic parameters in updateProgress()
-  - added validation to ensure concept/topic are always provided from question context
-  - maintained backward compatibility for drawing-connections phase (uses 'diffusion' concept)
-- improved question selection and metadata tracking
-  - updated src/lib/learning/question-selector.ts to include concept/topic in all question metadata
-  - enhanced src/app/api/courses/[courseId]/learn/question/route.ts with better lastAskedQuestions tracking
-  - added concept/topic fields to QuestionMetadata type in src/lib/learning/types.ts
-  - ensured all phases (high-level, concept-learning, memorization) properly track target concept/topic
-- enhanced progress sidebar and UI components
-  - updated src/components/learning/progress-sidebar.tsx to display per-concept mastery progress
-  - improved concept list UI with better visual hierarchy and progress indicators
-  - added topic-level progress tracking within each concept section
-  - enhanced learning canvas to handle new metadata structure
+- removed phase/question type badges from learning canvas questions
+  - updated src/components/learning/learning-canvas.tsx to remove badge display
+  - cleaned up UI to show only question content without type indicators
+- changed message source icons in learning interface
+  - replaced chat bubble icon with question mark icon for questions
+  - replaced sparkle icon with explanation-appropriate icon for comprehension scores/feedback
+  - updated src/components/learning/message-stream.tsx with new icon components
+- enhanced learning system architecture across multiple files
+  - improved parallel evaluation in src/lib/learning/parallel-evaluator.ts
+  - enhanced phase management and transitions in src/lib/learning/phase-manager.ts
+  - updated progress tracking in src/lib/learning/progress-tracker.ts
+  - refined question selection logic in src/lib/learning/question-selector.ts
+- improved API endpoints for learning flow
+  - enhanced answer streaming in src/app/api/courses/[courseId]/learn/answer/route.ts
+  - updated question endpoint in src/app/api/courses/[courseId]/learn/question/route.ts
+  - improved skip-phase functionality in src/app/api/courses/[courseId]/skip-phase/route.ts
+- refined AI prompts for better learning experience
+  - updated background knowledge prompts in src/ai/prompts/backgroundKnowledge.ts
+  - enhanced concept learning prompts in src/ai/prompts/conceptLearning.ts
+  - improved flashcard prompts in src/ai/prompts/memorization/flashcard.ts
+  - removed combined-feedback-question.ts (prompt architecture change)
+- updated dashboard and course UI components
+  - refined course card display in src/components/dashboard/course-card.tsx
+  - updated progress sidebar in src/components/learning/progress-sidebar.tsx
+  - improved dashboard page layout in src/app/(dashboard)/dashboard/page.tsx
+- added AssemblyAI speech-to-text integration
+  - added NEXT_PUBLIC_ASSEMBLYAI_API_KEY to .env.example
+  - updated package.json with new dependency
+  - documented speech-to-text setup in CLAUDE.md
 
-## 2025-10-11: debugged and fixed learning system question fetching and topic selection issues
+## 2025-10-13: implemented real-time speech-to-text streaming with continuous transcription display
 
-- fixed double question fetch on course load by implementing SWR for question endpoint
-  - migrated from direct fetch to useCourseQuestion hook in src/lib/swr/hooks.ts
-  - updated src/components/learning/learning-canvas.tsx to use SWR pattern
-  - prevented duplicate fetches through SWR's built-in deduplication
-- fixed foundational phase topic selection algorithm in src/lib/learning/question-selector.ts
-  - identified issue: topic selection was scoring by earliest_next_review (SM-2) instead of mastery level
-  - updated selectFoundationalTopic to prioritize topics with lowest accuracy scores
-  - added fallback to least-recently-asked topic when all topics have similar mastery
-  - ensured diverse topic coverage by tracking last_asked timestamps
-- enhanced question selection logging and diagnostics
-  - added detailed console logging for topic scores and selection rationale
-  - implemented server-side debugging in src/app/api/courses/[courseId]/learn/question/route.ts
-  - added progress tracking validation in question endpoint
-- updated API endpoints to follow Next.js 15 best practices
-  - ensured proper async/await patterns in route handlers
-  - maintained streaming SSE response format for answer endpoint
-  - verified progress tracker integration with phase manager
-- verified database schema and RLS policies
-  - confirmed course_progress table structure supports concept-level tracking
-  - validated concepts_progress JSONB format with mastery scores and SM-2 state
-  - checked session_memory conversation history storage
+- enhanced speech-to-text to show partial transcripts in real-time
+  - added partial_transcript handling in src/hooks/useSpeechToText.tsx to show transcripts before turn completion
+  - configured AssemblyAI client to emit partial results continuously
+  - implemented transcript accumulation across multiple recording sessions without replacing previous content
+- refactored learning system API endpoints and prompts
+  - separated scoring prompts from feedback generation in src/ai/prompts/
+  - removed combined-feedback-question.ts in favor of split prompt architecture
+  - enhanced parallel evaluation in src/lib/learning/parallel-evaluator.ts for concurrent AI calls
+  - updated answer route to use SSE streaming with parallel score and feedback generation
+- improved course progress tracking and phase management
+  - added phase skip functionality in src/app/api/courses/[courseId]/skip-phase/route.ts
+  - enhanced progress tracking in src/lib/learning/progress-tracker.ts with topic mastery calculations
+  - refined question selection algorithm in src/lib/learning/question-selector.ts
+  - updated phase transition logic in src/lib/learning/phase-manager.ts
+- enhanced UI components for learning interface
+  - improved message streaming display in src/components/learning/message-stream.tsx
+  - updated learning canvas in src/components/learning/learning-canvas.tsx with better voice input integration
+  - refined progress sidebar in src/components/learning/progress-sidebar.tsx with phase indicators
+  - improved course card layout in src/components/dashboard/course-card.tsx
+- updated documentation and configuration
+  - added AssemblyAI API key to .env.example and CLAUDE.md
+  - created implementation plans in .docs/ for speech-to-text and prompt separation
+  - documented investigation findings for skip-phase flow and toast system
+  - updated CLAUDE.md files across multiple directories with architecture guidance
 
-## 2025-10-11: refactor: enhance learning system with topic-level progress tracking and improved question selection
+## 2025-10-13: implemented speech-to-text buffer handling for uncommitted transcripts
 
-- Enhanced progress tracking system with topic-level granularity
-  - Updated progress-tracker.ts with topic mastery tracking (correct/incorrect counts per topic)
-  - Modified course_progress.concepts_progress schema to include topic-level data
-  - Added functions to calculate topic mastery percentages and readiness
-- Improved question selection algorithm
-  - Updated question-selector.ts to prioritize least-mastered topics within concepts
-  - Added topic-aware question selection for high-level and concept-learning phases
-  - Implemented fallback logic when no unmastered topics remain
-- Enhanced API endpoints with topic tracking
-  - Modified answer/route.ts to track topic correctness in database
-  - Updated question/route.ts to include current topic in question metadata
-  - Added topic information to SSE response events
-- Updated UI components to display topic progress
-  - Enhanced progress-sidebar.tsx to show per-topic mastery percentages
-  - Added topic breakdown visualization in learning interface
-  - Updated dashboard/page.tsx with folder organization support
-- Added folder organization system
-  - Created folder-related UI components (folder-sidebar.tsx, folder-breadcrumb.tsx, etc.)
-  - Added folder API endpoints for CRUD operations
-  - Updated course-card.tsx with move and delete functionality
-- Improved SWR data fetching hooks
-  - Added useCourses, useCourse, useProgress hooks in lib/swr/hooks.ts
-  - Implemented mutation helpers for course operations
-  - Enhanced type safety with proper TypeScript types
-- Updated documentation
-  - Added folder-organization-spec.md feature specification
-  - Created fix-concept-topic-tracking.md and fix-phase-transition-threshold.md plans
-  - Updated CLAUDE.md files in learning components
+- analyzed AssemblyAI WebSocket streaming behavior for handling uncommitted text when user stops recording
+  - identified that AssemblyAI buffers partial transcripts until turn confidence threshold is met
+  - determined that stopping WebSocket before turn completion loses buffered text
+  - proposed solution to delay WebSocket closure to allow final transcript delivery
+- implemented delayed WebSocket termination in src/hooks/useSpeechToText.tsx
+  - added 500ms delay before sending Terminate message to allow final transcript chunks
+  - increased delay to 1500ms after testing showed last words still being cut off
+  - implemented Option 2: send explicit Terminate message then wait for SessionTerminated response
+  - added state tracking for graceful shutdown sequence
+  - ensured WebSocket waits for server acknowledgment before closing connection
+- updated voice recording UI component src/components/learning/voice-recording-button.tsx
+  - integrated new termination handling with recording button stop logic
+  - maintained existing UI state management during shutdown sequence
+- documented AssemblyAI streaming behavior and solution approach
+  - explained turn-based transcription vs immediate closure trade-offs
+  - recommended server acknowledgment pattern for reliable transcript capture
 
-## 2025-10-11: debugged foundational phase question selection and duplicate API calls
+## 2025-10-13: improved learning interface UX with enter-to-send and input availability
 
-- fixed duplicate question fetching on course load
-  - identified React StrictMode double-mounting causing two API calls
-  - added request deduplication via in-memory cache with 100ms window in src/app/api/courses/[courseId]/learn/question/route.ts
-  - implemented cache cleanup to prevent memory leaks
-- resolved foundational phase topic repetition bug
-  - discovered selectFoundationalQuestion() was using lowest concept score instead of lowest topic score within concepts
-  - refactored to track per-topic scores within each concept's topics_progress in src/lib/learning/question-selector.ts
-  - updated progress tracking to store topic-level SM-2 state in concepts_progress JSONB
-  - modified answer endpoint to update topic scores after each answer in src/app/api/courses/[courseId]/learn/answer/route.ts
-- enhanced progress tracking system
-  - added getTopicProgress() and updateTopicProgress() functions to src/lib/learning/progress-tracker.ts
-  - implemented topic-level mastery tracking within concepts
-  - updated CourseProgress type to include topics_progress structure in src/types/course.ts
-- improved debugging workflow
-  - used parallel agent execution to investigate codebase while setting up browser tools
-  - leveraged SQL tools to inspect course_progress database state
-  - validated fix by checking organelles topic scoring behavior
+- modified input box behavior in learning canvas
+  - changed Enter key to send message directly (removed Cmd+Enter requirement)
+  - added Shift+Enter for new line input
+  - kept input box enabled during answer processing (only disabled submit button)
+  - removed pointer/cursor removal from input box on submit
+  - allows user to continue typing while waiting for response
+- updated src/components/learning/learning-canvas.tsx with new keyboard handling
 
-## 2025-10-11: debugged duplicate question fetching and topic selection issues
+## 2025-10-13: fixed first question loading indicator timing gap
 
-- identified and investigated two critical bugs in learning system
-  - duplicate question fetching when course first loads (frontend making 2 requests)
-  - questions focusing on highest-scored topic instead of lowest-scored topics
-- conducted parallel investigation using multiple specialized agents
-  - agent_012268: investigated backend question API race conditions and session_memory concurrency issues
-  - agent_807373: analyzed frontend SWR hooks and duplicate request patterns
-  - agent_345816: searched for missing SWR hooks for question fetching
-  - agent_063955: investigated topic selection algorithm in question-selector.ts
-- root cause analysis findings
-  - duplicate fetching: missing useQuestion SWR hook causing manual fetch calls without deduplication
-  - topic selection bug: question-selector.ts using MAX score instead of MIN for foundational phase (src/lib/learning/question-selector.ts:73)
-  - race condition: concurrent requests modifying session_memory without optimistic locking (question/route.ts:250-265)
-  - placeholder handling gap: window between placeholder creation and replacement allows duplicate generation
-- implemented fixes for topic selection algorithm
-  - corrected foundational phase to select MIN scored topics instead of MAX
-  - enhanced logging in question-selector.ts for debugging topic selection
-  - updated progress-tracker.ts to improve topic mastery calculations
-- enhanced SWR hooks system in src/lib/swr/hooks.ts
-  - added useQuestion hook with SWR deduplication for GET /api/courses/[courseId]/learn/question
-  - improved error handling and type safety across all hooks
-  - documented missing hooks for answer submission (SSE streaming incompatible with SWR)
-- improved question and answer API endpoints
-  - enhanced request logging with correlation tracking in question/route.ts
-  - improved session_memory handling and phase transition logic
-  - updated SSE streaming in answer/route.ts with better error handling
-- updated progress tracking and phase management
-  - refined concept progress calculations in src/lib/learning/progress-tracker.ts
-  - improved phase transition thresholds in src/lib/learning/phase-manager.ts
-  - enhanced topic mastery scoring for better question selection
-- documentation updates
-  - updated src/components/learning/CLAUDE.md with debugging findings
-  - updated src/lib/learning/CLAUDE.md with algorithm fixes
-  - enhanced .docs/api-testing-guide.md with testing procedures
+- fixed loading indicator race condition in LearningCanvas (src/components/learning/learning-canvas.tsx:929)
+  - changed isLoading condition to include shouldFetchQuestion flag
+  - ensures skeleton shows immediately when fetch triggers, not just when SWR loading state updates
+  - eliminates blank screen gap between initialization and question fetch
+- enhanced textarea UX during question loading (src/components/learning/learning-canvas.tsx:945-947)
+  - added disabled state when no current question
+  - updated placeholder to show 'Loading question...' during fetch
+  - provides clear visual feedback that system is working
 
-## 2025-10-11: refactor learning system to track topics and concepts separately
+## 2025-10-13: investigated first question loading UX issue
 
-- Enhanced progress tracking to distinguish between concepts and topics
-  - Modified src/lib/learning/progress-tracker.ts to track topic-level mastery within concepts
-  - Updated question selector in src/lib/learning/question-selector.ts to use topic-based selection
-  - Added topic tracking to concepts_progress JSONB structure in course_progress table
-- Improved API endpoints for learning flow
-  - Enhanced src/app/api/courses/[courseId]/learn/question/route.ts with topic-aware question generation
-  - Updated src/app/api/courses/[courseId]/learn/answer/route.ts to handle topic progress updates
-  - Modified src/app/api/courses/[courseId]/skip-phase/route.ts to properly handle phase transitions
-- Updated UI components for better progress visualization
-  - Refactored src/components/learning/progress-sidebar.tsx to display topic-level progress
-  - Enhanced src/app/(dashboard)/dashboard/page.tsx with improved course listing
-  - Updated src/components/dashboard/course-card.tsx for better course status display
-- Refined phase management and parallel evaluation
-  - Updated src/lib/learning/phase-manager.ts with topic-aware phase transitions
-  - Modified src/lib/learning/parallel-evaluator.ts for improved scoring
-  - Added SWR hooks in src/lib/swr/hooks.ts for client-side data fetching
-- Updated type definitions and documentation
-  - Enhanced src/types/course.ts with topic-related types
-  - Updated CLAUDE.md files in src/lib/learning/ and src/components/learning/ with new patterns
-  - Added testing documentation to .docs/api-testing-guide.md
+- identified missing loading indicator when starting new course
+  - user sees blank screen after initialization while first question loads
+  - race condition between setIsInitialized(true) and SWR fetch starting
+  - LoadingIndicator exists but isLoadingQuestion state not properly tracked
 
-## 2025-10-11: refactored learning system with concept/topic-level progress tracking
+## 2025-10-13: completed refactor: server-side current concept management for skip phase transitions
 
-- Enhanced progress tracking with concept and topic-level granularity
-  - Added topic_mastery map to concepts_progress in src/lib/learning/progress-tracker.ts
-  - Implemented updateTopicMastery() for SM-2 state per topic in src/lib/learning/progress-tracker.ts:150
-  - Enhanced getNextQuestion() to use topic-level data in src/lib/learning/question-selector.ts
-- Improved question/answer API endpoints with topic tracking
-  - Updated question endpoint to include conceptName and topicIdentifier in src/app/api/courses/[courseId]/learn/question/route.ts
-  - Modified answer endpoint to track concept and topic in progress updates in src/app/api/courses/[courseId]/learn/answer/route.ts
-- Updated UI components with concept/topic awareness
-  - Enhanced progress sidebar to display concept and topic information in src/components/learning/progress-sidebar.tsx
-  - Added concept/topic fields to LearningSession type in src/types/course.ts
-- Added SWR mutation hooks for data fetching
-  - Implemented useCourses, useCreateCourse, useDeleteCourse hooks in src/lib/swr/hooks.ts
-  - Updated dashboard page to use SWR hooks in src/app/(dashboard)/dashboard/page.tsx
+- removed client-side currentConcept from learning canvas state management
+  - eliminated optional currentConcept prop from LearningCanvas component (src/components/learning/learning-canvas.tsx)
+  - removed currentConcept state from learn page component (src/app/(dashboard)/learn/[courseId]/page.tsx)
+  - updated all API calls to rely on server-side concept determination
+- enhanced skip-phase endpoint with automatic concept selection fallback
+  - added logic to select first concept when entering deep learning phase without current concept (src/app/api/courses/[courseId]/skip-phase/route.ts:89-107)
+  - implemented proper concept progression on subsequent skips during concept learning phases
+  - ensured memorization phase skip correctly advances to next concept
+- updated question and answer endpoints to handle server-determined concepts
+  - modified question endpoint to fetch current concept from progress tracker (src/app/api/courses/[courseId]/learn/question/route.ts)
+  - updated answer endpoint to use server-side concept context (src/app/api/courses/[courseId]/learn/answer/route.ts)
+- cleaned up unused code and documentation
+  - deleted combined-feedback-question.ts prompt file
+  - updated CLAUDE.md files to reflect server-side concept management pattern
+  - removed client-side concept tracking from progress sidebar component
 
-## 2025-10-11: debugged duplicate question loading and organelle question repetition
+## 2025-10-13: fixed drawing-connections phase skip validation bug
 
-- identified and fixed duplicate network calls causing questions to load twice on page load
-  - modified src/app/api/courses/[courseId]/learn/question/route.ts to prevent duplicate question generation
-  - added deduplication logic in question endpoint
-- diagnosed issue with highest-scored foundational concept (organelles) being repeatedly selected
-  - used SQL queries to investigate course_progress.concepts_progress JSONB data
-  - analyzed question-selector.ts logic for concept selection
-  - identified that high scores were not properly excluding concepts from selection pool
-- updated question selection algorithm in src/lib/learning/question-selector.ts
-  - modified concept filtering to properly exclude mastered concepts
-  - adjusted scoring logic to prevent repetition of high-performing concepts
-- enhanced progress tracking in src/lib/learning/progress-tracker.ts
-  - improved concept mastery state updates
-  - refined SM-2 scheduling integration with concept selection
-- used browser tools with Chrome debugging to analyze network traffic
-  - monitored API calls to /learn/question endpoint
-  - confirmed duplicate request pattern on initial page load
+- identified root cause: skip-phase endpoint incorrectly validated connections phase questions
+  - connections phase uses targetConnection field from course_data.drawing-connections[]
+  - validation logic incorrectly checked for targetBackgroundTerm/targetTopic (used by other phases)
+  - investigation confirmed connections phase implementation exists but skip validation was broken
+- fixed skip-phase validation in src/app/api/courses/[courseId]/skip-phase/route.ts
+  - added proper validation for drawing-connections phase using targetConnection
+  - preserved existing validation for high-level, concept-learning, and memorization phases
+  - updated to handle all 5 phase types correctly
+- refactored AI prompt architecture for cleaner separation
+  - removed combined-feedback-question.ts (was duplicating feedback/question logic)
+  - updated answer/route.ts to use separate feedback and question prompt functions
+  - improved streaming flow with parallel AI evaluation
+- enhanced progress tracking and UI components
+  - added getNextPhase() helper in progress-tracker.ts for phase transition logic
+  - updated course-card.tsx and progress-sidebar.tsx with better phase display
+  - improved learning-canvas.tsx streaming response handling
 
-## 2025-10-11: fixed folder selector dropdown selection bug
+## 2025-10-12: Enhanced progress sidebar with visual threshold indicators
 
-- identified root cause: CommandItem's onSelect receives normalized lowercase value instead of original path
-  - shadcn/ui Command component normalizes values for matching
-  - caused selected folder path to not match actual folder paths
-- updated folder-selector.tsx:135 to use option.path directly instead of selectedValue parameter
+- Modified progress-sidebar.tsx to add 60% threshold visualization
+  - Added individual threshold lines to each background knowledge progress bar
+  - Implemented color-coded indicators: green when progress exceeds 60%, blue when below
+  - Extended threshold lines slightly above and below each bar for better visibility
+- Updated prompt system documentation and improvements
+  - Enhanced AI prompts in backgroundKnowledge.ts, conceptLearning.ts, and flashcard.ts
+  - Updated CLAUDE.md in prompts directory with improved guidance
+  - Removed deprecated combined-feedback-question.ts prompt
+- Improved answer route SSE streaming implementation
+  - Added parallel evaluation for feedback and scoring in answer/route.ts
+  - Enhanced parallel-evaluator.ts with better error handling
+  - Updated CLAUDE.md documentation for answer endpoint flow
+- Fixed skip-phase functionality
+  - Added proper phase transition logic in skip-phase/route.ts
+  - Integrated with phase-manager.ts for state machine compliance
+- UI/UX refinements across dashboard components
+  - Updated course-card.tsx with improved styling and layout
+  - Enhanced dashboard page.tsx with better data handling
+  - Improved learn page routing and state management
 
-## 2025-10-11: implemented complete folder organization system for dashboard
+## 2025-10-12: separated AI prompts for parallel evaluation and removed combined feedback
 
-- Backend Implementation
-  - created src/types/folder.ts with folder types and validation schemas
-  - implemented GET /api/folders returning hierarchical folder tree
-  - implemented POST /api/folders with validation (max 50 folders, max depth 3)
-  - implemented DELETE /api/folders with cascading delete of courses within
-  - implemented PATCH /api/courses/[courseId]/move for moving courses between folders
-  - updated src/app/api/courses/generate/route.ts to accept directoryPath parameter
-  - added SWR hooks in src/lib/swr/hooks.ts: useFolders(), useCreateFolder(), useDeleteFolder(), useMoveCourse()
-- Frontend UI Components
-  - created src/components/dashboard/folder-sidebar.tsx with tree view and expand/collapse
-  - created src/components/dashboard/folder-breadcrumb.tsx for navigation path display
-  - created src/components/dashboard/create-folder-dialog.tsx with validation
-  - created src/components/dashboard/delete-folder-dialog.tsx with cascade warning
-  - created src/components/dashboard/folder-selector.tsx dropdown component
-  - created src/components/dashboard/move-course-dialog.tsx for moving courses
-- Dashboard Integration
-  - integrated folder sidebar into src/app/(dashboard)/dashboard/page.tsx
-  - added breadcrumb navigation above search bar
-  - implemented folder-based course filtering
-  - updated course-card.tsx with 'Move to Folder' option
-  - updated create-course-wizard.tsx to pre-select current folder
-- Bug Fixes and Type Safety
-  - fixed Next.js 15 async params compatibility across API routes
-  - fixed TutorMessage schema in src/types/course.ts to include all required fields
-  - fixed null path handling in folders API
-  - fixed missing lastReviewPosition field in src/lib/learning/progress-tracker.ts
-- Known Issues
-  - duplicate key error with '/' path - root folder appearing twice in sidebar
-  - new folders not appearing in sidebar after creation despite success message
-  - folder counter not updating correctly after folder creation
+- removed combined-feedback-question.ts prompt (no longer needed)
+  - deleted 235-line combined prompt file
+  - removed import from src/ai/prompts/index.ts
+- separated scoring and feedback into distinct parallel AI requests
+  - enhanced parallel-evaluator.ts to use separate prompts for feedback stream vs score object
+  - updated answer route to handle split evaluation flow
+  - applied prompting best practices (role definition, explicit instructions, positive framing)
+- improved background knowledge prompt in backgroundKnowledge.ts
+  - restructured with clear role definition and XML tags
+  - added explicit scoring criteria and behavioral expectations
+  - removed 'do not include next question' instruction (was causing confusion)
+- refined concept learning and flashcard prompts
+  - applied consistent prompting patterns across conceptLearning.ts
+  - enhanced flashcard.ts with clearer structure
+  - added context and motivation to instructions
+- enhanced UI components for course progress tracking
+  - improved course-card.tsx with better progress visualization
+  - updated progress-sidebar.tsx with clearer phase indicators
+  - refined dashboard page layout
 
-## 2025-10-11: refactor learning system with concept/topic tracking and fixed phase transitions
+## 2025-10-12: refactored AI prompts and learning system architecture
 
-- Enhanced progress tracking with granular concept/topic state management
-  - Updated src/lib/learning/progress-tracker.ts with separate concept-level and topic-level progress tracking
-  - Added topic mastery thresholds (0.7 for high-level, 0.8 for memorization)
-  - Implemented proper SM-2 state initialization per topic
-  - Added concept completion logic based on all topics reaching mastery
-- Fixed phase transition logic and thresholds
-  - Updated src/lib/learning/phase-manager.ts with correct phase transition thresholds
-  - Fixed concept-learning phase to require 80% concept completion (was checking topics incorrectly)
-  - Fixed memorization phase to require 70% memorization mastery (not 80%)
-  - Corrected drawing-connections phase to check actual questions answered vs total
+- removed combined-feedback-question prompt in favor of split architecture
+  - deleted src/ai/prompts/combined-feedback-question.ts (235 lines)
+  - updated src/ai/prompts/index.ts to remove combined prompt export
+- refactored AI prompt modules for clarity
+  - updated src/ai/prompts/backgroundKnowledge.ts (51 line changes)
+  - updated src/ai/prompts/conceptLearning.ts (25 line changes)
+  - updated src/ai/prompts/memorization/flashcard.ts (16 line changes)
+  - removed CLAUDE.md from src/ai/prompts/
+- enhanced parallel evaluation system
+  - added 73 lines to src/lib/learning/parallel-evaluator.ts
+  - improved streaming feedback and scoring logic
+  - updated src/app/api/courses/[courseId]/learn/answer/route.ts (37 line changes)
+  - updated answer endpoint CLAUDE.md documentation
+- improved skip-phase functionality
+  - added 7 lines to src/app/api/courses/[courseId]/skip-phase/route.ts
+  - updated src/lib/learning/phase-manager.ts (6 line changes)
+- updated UI components
+  - refactored src/components/dashboard/course-card.tsx (140 line changes)
+  - updated src/components/learning/progress-sidebar.tsx (71 line changes)
+  - updated src/app/(dashboard)/dashboard/page.tsx (4 line changes)
+  - updated src/app/(dashboard)/learn/[courseId]/page.tsx (9 line changes)
+- updated documentation
+  - updated src/components/learning/CLAUDE.md (10 line changes)
+  - updated src/lib/learning/CLAUDE.md (3 line changes)
+  - reorganized .claude/memory/history.md (360 line changes)
+
+## 2025-10-12: refactored answer endpoint to use split architecture with parallel evaluation
+
+- removed combined-feedback-question prompt in favor of separate evaluation streams
+  - deleted src/ai/prompts/combined-feedback-question.ts
+  - updated src/ai/prompts/index.ts to remove combined prompt export
+- enhanced parallel evaluator for streaming SSE architecture
+  - added streaming feedback and score extraction to src/lib/learning/parallel-evaluator.ts
+  - implemented 6-phase answer flow: parallel AI calls → feedback stream → score → DB ops → follow-up question → metadata
+- updated answer endpoint to implement split architecture
+  - modified src/app/api/courses/[courseId]/learn/answer/route.ts with SSE streaming
+  - updated CLAUDE.md documentation for answer endpoint flow
+- improved UI components for better UX
+  - enhanced src/components/dashboard/course-card.tsx with folder organization
+  - updated src/components/learning/progress-sidebar.tsx for better progress display
+  - refined src/app/(dashboard)/learn/[courseId]/page.tsx layout
+- refined AI prompts for clearer evaluation
+  - updated src/ai/prompts/backgroundKnowledge.ts
+  - improved src/ai/prompts/conceptLearning.ts
+  - enhanced src/ai/prompts/memorization/flashcard.ts
+- added skip-phase functionality
+  - implemented src/app/api/courses/[courseId]/skip-phase/route.ts
+
+## 2025-10-12: redesigned course card UI with full-width layout and reduced spacing
+
+- converted course cards from grid layout to full-width rows in src/components/dashboard/course-card.tsx
+  - removed grid classes from parent container
+  - made cards extend full width with horizontal layout
+  - reduced vertical spacing and padding throughout
+  - tightened card header and content spacing for less airy appearance

@@ -39,12 +39,16 @@ Interactive learning UI components for the adaptive learning system.
 
 **Progress Sidebar (`progress-sidebar.tsx`)**
 - Unified header: Course name + current phase badge + overall progress bar (0-100% across all 6 phases)
+- **Session stats** (memoized): Questions answered today, average comprehension, current streak
+  - Aggregates all attempts from `concepts_progress` (topics + items)
+  - Streak calculation: consecutive days with activity (starts from today or yesterday)
 - **Background knowledge tracking**: Visible during initialization + background-knowledge phases
   - Scrollable list (max-h-60) of all terms from `course.backgroundKnowledge`
-  - Sorted by comprehension (highest first)
+  - **Sorted by comprehension** (highest first)
   - Progress bars with blue → green gradient (color transitions based on mastery)
-  - Visual states: mastered (≥0.8, green checkmark), in-progress (circle icon), not started (muted)
-  - Term count: X/Y mastered
+  - 60% threshold line: green if past, blue if not yet reached
+  - Visual states: mastered (≥0.6, green checkmark), in-progress (circle icon), not started (muted)
+  - Term count: X/Y mastered (total from course definition, not just progress entries)
 - **Phase skipping**: Alert with skip button visible for all phases except complete
   - Calls `onSkipPhase` callback to mark all items complete
   - Warning text: "Skip this phase if you already know the material"
@@ -59,7 +63,8 @@ Interactive learning UI components for the adaptive learning system.
     - Topic name with text wrapping
     - Comprehension percentage on right (10px font)
   - Due flashcards count (items with nextDuePosition ≤ globalPositionCounter)
-  - Mastery animations: `animate-flash-green`, `animate-mastery-grow` on progress updates
+  - **Mastery animations**: `animate-flash-green`, `animate-mastery-grow`, `animate-mastery-bounce` on progress updates
+    - Tracked via refs: `previousMasteryRef`, `animatingConceptsRef`
 - **Phase timeline**: Visual journey through 6 phases (initialization → background-knowledge → concept-learning → memorization → connections → complete)
   - Past phases: filled circle with checkmark
   - Current phase: outlined circle with phase icon + "In progress" label
