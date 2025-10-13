@@ -79,89 +79,85 @@ export function CourseCard({
 
   return (
     <Card className="group hover:shadow-md transition-shadow">
-      <CardHeader className="pb-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex-1 min-w-0">
-            <h3 className="font-semibold text-lg truncate">{name}</h3>
-            <p className="text-sm text-muted-foreground line-clamp-2 mt-1">
+      <div className="p-4">
+        <div className="flex items-center justify-between gap-4">
+          {/* Left section: Title, description, metadata */}
+          <div className="flex-1 min-w-0 space-y-2">
+            <div className="flex items-center gap-2">
+              <h3 className="font-semibold text-lg truncate">{name}</h3>
+              <Badge variant="secondary" className="capitalize shrink-0">
+                {metadata.depth}
+              </Badge>
+              {isCompleted && <Badge variant="default" className="shrink-0">Completed</Badge>}
+            </div>
+
+            <p className="text-sm text-muted-foreground line-clamp-1">
               {description}
             </p>
+
+            <div className="flex items-center gap-4 text-sm text-muted-foreground">
+              <div className="flex items-center gap-1">
+                <Clock className="h-3.5 w-3.5" />
+                <span>{metadata.estimated_hours}h</span>
+              </div>
+              {progress && (
+                <div className="flex items-center gap-1">
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>Lesson {progress.current_lesson + 1}</span>
+                </div>
+              )}
+              <span className="text-xs">
+                {progress?.last_accessed_at
+                  ? `Active ${formatDistanceToNow(new Date(progress.last_accessed_at))} ago`
+                  : `Created ${formatDistanceToNow(new Date(createdAt))} ago`}
+              </span>
+            </div>
           </div>
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="opacity-0 group-hover:opacity-100 transition-opacity"
-              >
-                <MoreVertical className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => setShowMoveDialog(true)}>
-                <FolderInput className="h-4 w-4 mr-2" />
-                Move to Folder
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={onDelete} className="text-destructive">
-                <Trash2 className="h-4 w-4 mr-2" />
-                Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-
-        <div className="flex items-center gap-2 mt-2">
-          <Badge variant="secondary" className="capitalize">
-            {metadata.depth}
-          </Badge>
-          {isCompleted && <Badge variant="default">Completed</Badge>}
-        </div>
-      </CardHeader>
-
-      <CardContent className="pb-3">
-        <div className="space-y-3">
+          {/* Middle section: Progress (if started) */}
           {hasStarted && !isCompleted && (
-            <div className="space-y-1">
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Progress</span>
-                <span className="font-medium">{progressPercent}%</span>
+            <div className="w-32 shrink-0">
+              <div className="space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-muted-foreground">Progress</span>
+                  <span className="font-medium">{progressPercent}%</span>
+                </div>
+                <Progress value={progressPercent} />
               </div>
-              <Progress value={progressPercent} />
             </div>
           )}
 
-          <div className="flex items-center gap-4 text-sm text-muted-foreground">
-            <div className="flex items-center gap-1">
-              <Clock className="h-4 w-4" />
-              <span>{metadata.estimated_hours}h</span>
-            </div>
-            {progress && (
-              <div className="flex items-center gap-1">
-                <BookOpen className="h-4 w-4" />
-                <span>
-                  Lesson {progress.current_lesson + 1}
-                </span>
-              </div>
-            )}
+          {/* Right section: Action buttons */}
+          <div className="flex items-center gap-2 shrink-0">
+            <Button onClick={onStart} size="sm">
+              <Play className="h-4 w-4 mr-2" />
+              {hasStarted ? "Continue" : "Start"}
+            </Button>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="opacity-0 group-hover:opacity-100 transition-opacity"
+                >
+                  <MoreVertical className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => setShowMoveDialog(true)}>
+                  <FolderInput className="h-4 w-4 mr-2" />
+                  Move to Folder
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={onDelete} className="text-destructive">
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
-      </CardContent>
-
-      <CardFooter className="pt-3">
-        <div className="flex items-center justify-between w-full">
-          <span className="text-xs text-muted-foreground">
-            {progress?.last_accessed_at
-              ? `Active ${formatDistanceToNow(new Date(progress.last_accessed_at))} ago`
-              : `Created ${formatDistanceToNow(new Date(createdAt))} ago`}
-          </span>
-
-          <Button onClick={onStart} size="sm">
-            <Play className="h-4 w-4 mr-2" />
-            {hasStarted ? "Continue" : "Start"}
-          </Button>
-        </div>
-      </CardFooter>
+      </div>
 
       <MoveCourseDialog
         courseId={id}

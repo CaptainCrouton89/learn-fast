@@ -184,7 +184,7 @@ export default function DashboardPage() {
                 <h2 className="text-2xl font-semibold mb-4">
                   Active Courses ({activeCourses.length})
                 </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                <div className="space-y-4">
                   {activeCourses.map((course) => (
                     <CourseCard
                       key={course.id}
@@ -194,7 +194,7 @@ export default function DashboardPage() {
                       metadata={course.metadata}
                       progress={course.course_progress?.[0]}
                       createdAt={course.created_at}
-                      directoryPath={course.directory_path}
+                      directoryPath={course.directory_path ?? undefined}
                       onStart={() => handleStart(course.id)}
                       onDelete={() => handleDeleteClick(course.id, course.name)}
                     />
@@ -209,7 +209,7 @@ export default function DashboardPage() {
                 <h2 className="text-2xl font-semibold mb-4">
                   Completed ({completedCourses.length})
                 </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                <div className="space-y-4">
                   {completedCourses.map((course) => (
                     <CourseCard
                       key={course.id}
@@ -219,7 +219,7 @@ export default function DashboardPage() {
                       metadata={course.metadata}
                       progress={course.course_progress?.[0]}
                       createdAt={course.created_at}
-                      directoryPath={course.directory_path}
+                      directoryPath={course.directory_path ?? undefined}
                       onStart={() => handleStart(course.id)}
                       onDelete={() => handleDeleteClick(course.id, course.name)}
                     />

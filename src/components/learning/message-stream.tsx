@@ -1,23 +1,24 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { QuestionData } from "@/lib/learning/types";
 import { cn } from "@/lib/utils";
-import type { QuestionData, EvaluationData } from "@/lib/learning/types";
 import {
-  MessageCircle,
-  User,
-  Sparkles,
   ArrowRight,
+  BookOpen,
+  MessageCircle,
+  MessageCircleQuestionMark,
   Trophy,
+  User
 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import {
   ContextMenuPopover,
-  type ThreadItem,
   type ContextMenuPosition,
+  type ThreadItem,
 } from "./context-menu";
 
 // ============================================================================
@@ -427,28 +428,25 @@ function QuestionMessage({
   return (
     <div className="flex items-start gap-3 animate-fade-in">
       <div className="flex-shrink-0 mt-1">
-        <div className={cn(
-          "h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center",
-          isStreaming && "animate-pulse"
-        )}>
-          <MessageCircle className="h-4 w-4 text-primary" />
+        <div
+          className={cn(
+            "h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center",
+            isStreaming && "animate-pulse"
+          )}
+        >
+          <MessageCircleQuestionMark className="h-4 w-4 text-primary" />
         </div>
       </div>
 
       <div className="flex-1 max-w-3xl">
         <Card className="bg-card border-border">
           <CardContent className="space-y-3">
-            {/* Question type badge */}
-            <div className="flex items-center gap-2 flex-wrap">
-              <Badge variant="secondary" className="text-xs">
-                {message.questionData.questionType}
-              </Badge>
-            </div>
-
             {/* Question text */}
             <div
               className="text-sm leading-relaxed text-foreground prose prose-sm max-w-none dark:prose-invert"
-              onMouseUp={(e) => onTextSelection(e, message.id, "question", message.content)}
+              onMouseUp={(e) =>
+                onTextSelection(e, message.id, "question", message.content)
+              }
             >
               <ReactMarkdown>{message.content}</ReactMarkdown>
             </div>
@@ -553,7 +551,7 @@ function FeedbackMessage({
           "h-8 w-8 rounded-full flex items-center justify-center",
           isStreaming ? "bg-accent/10 animate-pulse" : "bg-accent/10"
         )}>
-          <Sparkles className="h-4 w-4 text-accent" />
+          <BookOpen className="h-4 w-4 text-accent" />
         </div>
       </div>
 

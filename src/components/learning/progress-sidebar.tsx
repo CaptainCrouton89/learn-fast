@@ -45,7 +45,7 @@ const PHASES = [
   { id: "background-knowledge", label: "Background", icon: BookOpen },
   { id: "concept-learning", label: "Deep Learning", icon: Target },
   { id: "memorization", label: "Memorization", icon: CheckCircle2 },
-  { id: "connections", label: "Connections", icon: TrendingUp },
+  { id: "drawing-connections", label: "Connections", icon: TrendingUp },
   { id: "complete", label: "Complete", icon: CheckCircle2 },
 ] as const;
 
@@ -109,24 +109,28 @@ export function ProgressSidebar({
 
     Object.values(progress.concepts_progress).forEach((conceptProgress) => {
       // Add topic attempts
-      Object.values(conceptProgress.topicProgress).forEach((topicProgress) => {
-        topicProgress.attempts.forEach((attempt) => {
-          allAttempts.push({
-            score: attempt.aiResponse.comprehension,
-            timestamp: new Date(attempt.timestamp),
+      if (conceptProgress.topicProgress) {
+        Object.values(conceptProgress.topicProgress).forEach((topicProgress) => {
+          topicProgress.attempts.forEach((attempt) => {
+            allAttempts.push({
+              score: attempt.aiResponse.comprehension,
+              timestamp: new Date(attempt.timestamp),
+            });
           });
         });
-      });
+      }
 
       // Add item attempts
-      Object.values(conceptProgress.itemsProgress).forEach((itemProgress) => {
-        itemProgress.attempts.forEach((attempt) => {
-          allAttempts.push({
-            score: attempt.aiResponse.comprehension,
-            timestamp: new Date(attempt.timestamp),
+      if (conceptProgress.itemsProgress) {
+        Object.values(conceptProgress.itemsProgress).forEach((itemProgress) => {
+          itemProgress.attempts.forEach((attempt) => {
+            allAttempts.push({
+              score: attempt.aiResponse.comprehension,
+              timestamp: new Date(attempt.timestamp),
+            });
           });
         });
-      });
+      }
     });
 
     // Sort by timestamp
@@ -201,7 +205,7 @@ export function ProgressSidebar({
 
     const bgProgress = Object.values(progress.background_knowledge_progress);
     stats.mastered = bgProgress.filter(
-      (item) => item.currentComprehension >= 0.8
+      (item) => item.currentComprehension >= 0.6
     ).length;
     stats.needingWork = stats.total - stats.mastered;
 
@@ -222,13 +226,15 @@ export function ProgressSidebar({
       if (conceptProgress) {
         // Calculate topic mastery
         const topicScores: number[] = [];
-        Object.values(conceptProgress.topicProgress).forEach(
-          (topicProgress) => {
-            const score = topicProgress.currentComprehension;
-            topicScores.push(score);
-            if (score >= 0.8) topicsMastered++;
-          }
-        );
+        if (conceptProgress.topicProgress) {
+          Object.values(conceptProgress.topicProgress).forEach(
+            (topicProgress) => {
+              const score = topicProgress.currentComprehension;
+              topicScores.push(score);
+              if (score >= 0.8) topicsMastered++;
+            }
+          );
+        }
 
         // Overall mastery is average of topic comprehension
         if (topicScores.length > 0) {
@@ -239,11 +245,13 @@ export function ProgressSidebar({
 
         // Count due flashcards (items with nextDuePosition <= current position)
         const currentPosition = conceptProgress.globalPositionCounter;
-        Object.values(conceptProgress.itemsProgress).forEach((itemProgress) => {
-          if (itemProgress.nextDuePosition <= currentPosition) {
-            dueFlashcards++;
-          }
-        });
+        if (conceptProgress.itemsProgress) {
+          Object.values(conceptProgress.itemsProgress).forEach((itemProgress) => {
+            if (itemProgress.nextDuePosition <= currentPosition) {
+              dueFlashcards++;
+            }
+          });
+        }
       }
 
       // Check if mastery increased for animation trigger
@@ -274,7 +282,7 @@ export function ProgressSidebar({
 
     // Map topics to their progress
     const topicsWithProgress = currentConcept.topics.map((topicName) => {
-      const topicProgress = conceptProgress.topicProgress[topicName];
+      const topicProgress = conceptProgress.topicProgress?.[topicName];
       return {
         name: topicName,
         comprehension: topicProgress?.currentComprehension || 0,
@@ -340,7 +348,7 @@ export function ProgressSidebar({
                     ?.map((item) => {
                       const itemProgress = progress.background_knowledge_progress?.[item.term];
                       const comprehension = itemProgress?.currentComprehension || 0;
-                      const isMastered = comprehension >= 0.8;
+                      const isMastered = comprehension >= 0.6;
                       const hasProgress = itemProgress !== undefined;
 
                       return {
@@ -370,6 +378,15 @@ export function ProgressSidebar({
                           />
                           <div className="flex-1 bg-muted/50" />
                         </div>
+
+                        {/* 60% Threshold Line - green if past, blue if not */}
+                        <div
+                          className="absolute top-0 bottom-0 w-px -translate-y-1 h-[calc(100%+0.5rem)]"
+                          style={{
+                            left: '60%',
+                            backgroundColor: item.comprehension >= 0.6 ? 'rgb(34 197 94)' : 'rgb(59 130 246)'
+                          }}
+                        />
 
                         {/* Content */}
                         <div className="relative flex items-center gap-2 p-2">

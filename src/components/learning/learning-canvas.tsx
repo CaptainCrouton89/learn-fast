@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { MessageStream, type Message } from "./message-stream";
@@ -9,6 +9,8 @@ import { Card } from "@/components/ui/card";
 import type { QuestionData, EvaluationData } from "@/lib/learning/types";
 import type { ConceptProgressTracking } from "@/types/course";
 import { useCourseMetadata, useCourseProgress, useNextQuestion } from "@/lib/swr/hooks";
+import { useSpeechToText } from "@/hooks/useSpeechToText";
+import { VoiceRecordingButton } from "./voice-recording-button";
 
 interface LearningCanvasProps {
   courseId: string;
@@ -134,9 +136,42 @@ export function LearningCanvas({
   const [error, setError] = useState<Error | null>(null);
   const [currentQuestion, setCurrentQuestion] = useState<QuestionData | null>(null);
   const [shouldFetchQuestion, setShouldFetchQuestion] = useState(false);
+  const recordingStartPosRef = useRef<number | null>(null);
 
   // SWR hook for question fetching (prevents React Strict Mode double-firing)
   const { question: nextQuestion, isLoading: isLoadingQuestion, isError: questionError, mutate: mutateQuestion } = useNextQuestion(courseId, shouldFetchQuestion);
+
+  // Speech-to-text hook for voice input
+  const {
+    state: speechState,
+    startRecording,
+    stopRecording
+  } = useSpeechToText((transcribedText) => {
+    setAnswer(prev => {
+      // If not in a recording session, just append (shouldn't happen)
+      if (recordingStartPosRef.current === null) {
+        return prev + (prev ? " " : "") + transcribedText;
+      }
+
+      // Replace text from recording start position with new cumulative transcript
+      const beforeRecording = prev.slice(0, recordingStartPosRef.current);
+      const separator = beforeRecording && transcribedText ? " " : "";
+      return beforeRecording + separator + transcribedText;
+    });
+  });
+
+  // Wrapper functions to manage recording session state
+  const handleStartRecording = () => {
+    recordingStartPosRef.current = answer.length;
+    startRecording();
+  };
+
+  const handleStopRecording = async () => {
+    // Wait for stopRecording to complete (includes finalization period)
+    await stopRecording();
+    // Only clear recording position after all transcripts are received
+    recordingStartPosRef.current = null;
+  };
 
   // ============================================================================
   // Initialize: Load conversation history
@@ -264,6 +299,7 @@ export function LearningCanvas({
 
     const userAnswer = answer.trim();
     setAnswer(""); // Clear input immediately for better UX
+    recordingStartPosRef.current = null; // Reset recording state
     setIsSubmitting(true);
 
     // Add user message immediately
@@ -507,8 +543,8 @@ export function LearningCanvas({
             concept: conceptToUse,
           });
         } else {
-          // Fallback: load next question if streaming failed
-          await loadNextQuestion();
+          // Fallback: trigger question fetch if streaming failed
+          setShouldFetchQuestion(true);
         }
       } catch (streamError) {
         // Handle stream errors - show partial content with error
@@ -544,10 +580,10 @@ export function LearningCanvas({
 
   async function handleSkip() {
     // TODO: Implement skip logic with backend
-    // For now, just load next question
+    // For now, just trigger next question fetch
     setIsSubmitting(true);
     try {
-      await loadNextQuestion();
+      setShouldFetchQuestion(true);
     } catch (err) {
       setError(err instanceof Error ? err : new Error("Failed to skip question"));
     } finally {
@@ -790,7 +826,7 @@ export function LearningCanvas({
             concept: conceptToUse,
           });
         } else {
-          await loadNextQuestion();
+          setShouldFetchQuestion(true);
         }
       } catch (streamError) {
         // Handle stream errors - show partial content with error
@@ -926,7 +962,7 @@ export function LearningCanvas({
         {courseMetadata ? (
           <MessageStream
             messages={messages}
-            isLoading={isSubmitting}
+            isLoading={isSubmitting || ((shouldFetchQuestion || isLoadingQuestion) && messages.length === 0)}
             courseId={courseId}
             courseMetadata={courseMetadata}
           />
@@ -942,11 +978,11 @@ export function LearningCanvas({
         <Textarea
           value={answer}
           onChange={(e) => setAnswer(e.target.value)}
-          placeholder="Type your answer here..."
+          placeholder={currentQuestion ? "Type your answer here..." : "Loading question..."}
           className="min-h-[120px] resize-none mb-3"
           disabled={isSubmitting || !currentQuestion}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            if (e.key === "Enter" && !e.shiftKey && answer.trim() && !isSubmitting && currentQuestion) {
               e.preventDefault();
               handleSubmitAnswer();
             }
@@ -969,6 +1005,15 @@ export function LearningCanvas({
             )}
           </Button>
 
+          <VoiceRecordingButton
+            isRecording={speechState.isRecording}
+            isConnecting={speechState.isConnecting}
+            isFinalizing={speechState.isFinalizing}
+            onStartRecording={handleStartRecording}
+            onStopRecording={handleStopRecording}
+            disabled={isSubmitting || !currentQuestion || !speechState.isSupported}
+          />
+
           <Button
             variant="outline"
             onClick={handleSkip}
@@ -987,7 +1032,7 @@ export function LearningCanvas({
         </div>
 
         <p className="text-xs text-muted-foreground text-center mt-2">
-          Press {typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('mac') ? '⌘' : 'Ctrl'}+Enter to submit
+          Press Enter to submit · Shift+Enter for new line
         </p>
       </div>
     </div>

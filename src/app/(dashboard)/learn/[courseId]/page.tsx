@@ -48,31 +48,32 @@ export default function LearnPage({
   async function handleSkipPhase() {
     if (!currentProgress || !course) return;
 
-    // Determine next phase
-    const phases = ['initialization', 'background-knowledge', 'concept-learning', 'memorization', 'drawing-connections', 'complete'];
-    const currentPhaseIndex = phases.indexOf(currentProgress.current_phase || 'initialization');
-    const nextPhase = phases[Math.min(currentPhaseIndex + 1, phases.length - 1)];
-
     try {
       // Call API to skip current phase and transition to next
+      // Server calculates the correct next phase based on course structure
       const response = await fetch(`/api/courses/${courseId}/skip-phase`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           currentPhase: currentProgress.current_phase,
-          nextPhase,
         }),
       });
 
       if (!response.ok) throw new Error('Failed to skip phase');
 
-      const { updatedProgress } = await response.json();
+      const { updatedProgress, shouldRefetchQuestion } = await response.json();
 
       // Update local state with new phase
       setLocalProgress(updatedProgress);
 
       // Revalidate SWR cache to get fresh data
       await mutateProgress();
+
+      // If backend cleared session_memory, trigger canvas refresh
+      // The key prop on LearningCanvas will force remount on phase change
+      if (shouldRefetchQuestion) {
+        console.log('[SkipPhase] Session memory cleared, LearningCanvas will reinitialize');
+      }
     } catch (err) {
       console.error('Failed to skip phase:', err);
       alert('Failed to skip phase. Please try again.');
@@ -184,6 +185,7 @@ export default function LearnPage({
         {/* Learning canvas */}
         <main className="flex-1 overflow-hidden">
           <LearningCanvas
+            key={currentProgress.current_phase || "initialization"}
             courseId={courseId}
             currentPhase={currentProgress.current_phase || "initialization"}
             currentConcept={currentProgress.current_concept || undefined}
