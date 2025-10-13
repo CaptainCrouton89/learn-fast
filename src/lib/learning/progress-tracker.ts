@@ -195,6 +195,30 @@ export async function autoSaveProgress(params: {
       },
       timestamp: new Date(),
     });
+  } else if (questionType === 'synthesis') {
+    // Track progress in connections_progress
+    if (!targetItem) {
+      throw new Error('targetItem is required for synthesis questions');
+    }
+
+    if (!typedProgress.concepts_progress) {
+      typedProgress.concepts_progress = {};
+    }
+
+    if (!(typedProgress.concepts_progress as any).connections_progress) {
+      (typedProgress.concepts_progress as any).connections_progress = {};
+    }
+
+    const connectionsProgress = (typedProgress.concepts_progress as any).connections_progress;
+    const scenarioKey = targetItem; // e.g., "scenario_0"
+
+    if (!connectionsProgress[scenarioKey]) {
+      connectionsProgress[scenarioKey] = { timesAsked: 0, lastScore: 0 };
+    }
+
+    connectionsProgress[scenarioKey].timesAsked += 1;
+    connectionsProgress[scenarioKey].lastScore = comprehension;
+    connectionsProgress[scenarioKey].lastAsked = new Date().toISOString();
   }
 
   // 3. Update performance metrics
@@ -245,6 +269,14 @@ export async function autoSaveProgress(params: {
     sessionMemory.messages.push(
       { role: 'assistant', content: question, targetItem, concept: conceptName, messageType: 'question' },
       { role: 'user', content: userAnswer, targetItem, concept: conceptName, messageType: 'answer' }
+    );
+  } else if (questionType === 'synthesis') {
+    if (!targetItem) {
+      throw new Error('targetItem is required for synthesis questions');
+    }
+    sessionMemory.messages.push(
+      { role: 'assistant', content: question, targetItem, messageType: 'question' },
+      { role: 'user', content: userAnswer, targetItem, messageType: 'answer' }
     );
   } else {
     if (!targetTopic) {

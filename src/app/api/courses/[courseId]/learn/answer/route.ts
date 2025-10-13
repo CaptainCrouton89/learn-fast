@@ -109,6 +109,43 @@ export async function POST(
       );
     }
 
+    // ===================================================================
+    // PHASE VALIDATION: Prevent stale question submissions
+    // ===================================================================
+    // Map question type to expected phase based on QuestionType definition
+    const getExpectedPhaseFromQuestion = (questionType: string): string | null => {
+      switch (questionType) {
+        case 'background-knowledge':
+          // Can appear in initialization or background-knowledge phase
+          return progress.current_phase === 'initialization' || progress.current_phase === 'background-knowledge'
+            ? progress.current_phase
+            : 'background-knowledge';
+        case 'concept':
+        case 'elaboration':
+        case 'connection':
+          return 'concept-learning';
+        case 'flashcard':
+          return 'memorization';
+        case 'synthesis':
+          return 'drawing-connections';
+        default:
+          // Unknown question type - let it through (defensive, don't block valid requests)
+          console.warn(`Unknown question type: ${questionType}`);
+          return null;
+      }
+    };
+
+    const expectedPhase = getExpectedPhaseFromQuestion(questionData.questionType);
+    if (expectedPhase && expectedPhase !== progress.current_phase) {
+      return NextResponse.json(
+        {
+          error: `Phase mismatch: question is from ${expectedPhase} phase, but you are currently in ${progress.current_phase} phase. Please refresh to get a new question.`,
+          code: "PHASE_MISMATCH"
+        },
+        { status: 400 }
+      );
+    }
+
     // Get concept from course data
     const currentConcept = courseData.concepts.find(
       (c) => c.name === concept
@@ -209,7 +246,10 @@ export async function POST(
           if (questionData.questionType === 'flashcard' && !questionData.targetItem) {
             throw new Error('targetItem required for flashcard questions');
           }
-          if (!targetTopic && questionData.questionType !== 'background-knowledge' && questionData.questionType !== 'flashcard') {
+          if (!targetTopic &&
+              questionData.questionType !== 'background-knowledge' &&
+              questionData.questionType !== 'flashcard' &&
+              questionData.questionType !== 'synthesis') {
             throw new Error('targetTopic missing from questionData. Question must specify which topic it addresses.');
           }
 
@@ -298,6 +338,8 @@ export async function POST(
                 targetItem: questionData.targetItem,
                 concept
               };
+            } else if (questionData.questionType === 'synthesis') {
+              questionMetadata = { targetItem: questionData.targetItem };
             } else {
               questionMetadata = { targetTopic, concept };
             }
@@ -585,6 +627,9 @@ export async function POST(
                   targetItem: newTargetItem!,
                   concept
                 };
+              } else if (effectivePhase === 'drawing-connections') {
+                // Synthesis questions use targetItem only
+                followUpMetadata = { targetItem: newTargetItem };
               } else {
                 // Concept-learning, high-level, etc.
                 followUpMetadata = { targetTopic: newTargetTopic!, concept };

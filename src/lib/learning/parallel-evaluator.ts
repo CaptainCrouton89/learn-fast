@@ -53,8 +53,9 @@ export async function evaluateAnswerParallel(params: {
 }): Promise<ParallelEvaluation> {
   const { question, userAnswer, phase, courseName, conceptName, topics, fields, targetBackgroundTerm, backgroundType, conversationHistory } = params;
 
-  // Select appropriate evaluation prompts (same for both feedback and scoring now)
-  const systemPrompt = getEvaluationPrompt(phase, courseName, conceptName, topics, fields, targetBackgroundTerm, backgroundType);
+  // Select appropriate prompts - separate for feedback and scoring
+  const feedbackPrompt = getFeedbackPrompt(phase, courseName, conceptName, topics, fields, targetBackgroundTerm, backgroundType);
+  const scoringPrompt = getScoringPrompt(phase, courseName, conceptName, topics, fields, targetBackgroundTerm, backgroundType);
 
   // Build messages array for feedback streaming
   const feedbackMessages: Array<{
@@ -63,11 +64,7 @@ export async function evaluateAnswerParallel(params: {
   }> = [
     {
       role: "system",
-      content: `${systemPrompt}
-
-<critical-instruction>
-Provide ONLY the feedback text in your response. DO NOT include the comprehension score, metadata, or topic names in your text - those will be calculated separately. Focus purely on educational feedback.
-</critical-instruction>`,
+      content: feedbackPrompt,
     },
   ];
 
@@ -78,7 +75,7 @@ Provide ONLY the feedback text in your response. DO NOT include the comprehensio
   }> = [
     {
       role: "system",
-      content: systemPrompt,
+      content: scoringPrompt,
     },
   ];
 
@@ -163,9 +160,9 @@ Provide ONLY the feedback text in your response. DO NOT include the comprehensio
 }
 
 /**
- * Get evaluation prompt based on current phase
+ * Get feedback prompt based on current phase (for text streaming)
  */
-function getEvaluationPrompt(
+function getFeedbackPrompt(
   phase: string,
   courseName: string,
   conceptName?: string,
@@ -179,7 +176,6 @@ function getEvaluationPrompt(
   switch (phase) {
     case 'initialization':
     case 'background-knowledge':
-      // Background knowledge phases require term and type
       if (!targetBackgroundTerm || !backgroundType) {
         throw new Error('targetBackgroundTerm and backgroundType required for background-knowledge/initialization phase');
       }
@@ -208,7 +204,60 @@ function getEvaluationPrompt(
 
     case 'drawing-connections':
       // TODO: Import and use connectionPrompts when available
-      return `You are an AI tutor evaluating a student's ability to draw connections between concepts.
+      return `You are an AI tutor providing feedback on drawing connections between concepts.
+
+      Provide clear, substantive feedback that acknowledges their insights and teaches any gaps.`;
+
+    default:
+      throw new Error(`Unknown phase: ${phase}`);
+  }
+}
+
+/**
+ * Get scoring prompt based on current phase (for score generation)
+ */
+function getScoringPrompt(
+  phase: string,
+  courseName: string,
+  conceptName?: string,
+  topics?: string[],
+  fields?: string[],
+  targetBackgroundTerm?: string,
+  backgroundType?: 'vocabulary' | 'concept'
+): string {
+  const userLevel = 'Some - I know the basics'; // TODO: Get from user profile
+
+  switch (phase) {
+    case 'initialization':
+    case 'background-knowledge':
+      if (!targetBackgroundTerm || !backgroundType) {
+        throw new Error('targetBackgroundTerm and backgroundType required for background-knowledge/initialization phase');
+      }
+      return backgroundKnowledgePrompts.scoringSystem(
+        targetBackgroundTerm,
+        backgroundType,
+        userLevel
+      );
+
+    case 'high-level':
+    case 'concept-learning':
+      return conceptLearningPrompts.scoringSystem(
+        conceptName || 'Unknown Concept',
+        topics || [],
+        undefined, // unmasteredTopics - will be calculated if needed
+        userLevel
+      );
+
+    case 'memorization':
+      return flashcardPrompts.scoringSystem(
+        conceptName || 'Unknown Concept',
+        fields || [],
+        userLevel
+      );
+
+    case 'drawing-connections':
+      // TODO: Import and use connectionPrompts when available
+      return `You are evaluating a student's ability to draw connections between concepts.
 
       Score comprehension 0-1:
       - 0.0-0.2: No connections made

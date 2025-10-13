@@ -625,10 +625,16 @@ async function generateSpecialQuestion(
       const weakTopics: Array<{ topic: string; comprehension: number }> = [];
       const strugglingItems: Array<{ item: string; averageComprehension: number }> = [];
 
-      if (conceptProgress?.flashcardProgress) {
-        Object.entries(conceptProgress.flashcardProgress).forEach(([item, fp]) => {
-          if (fp.currentComprehension <= 0.4) {
-            strugglingItems.push({ item, averageComprehension: fp.currentComprehension });
+      if (conceptProgress?.itemsProgress) {
+        Object.entries(conceptProgress.itemsProgress).forEach(([item, itemProgress]) => {
+          // Calculate average comprehension from recent attempts
+          const recentAttempts = itemProgress.attempts.slice(-3);
+          const avgComprehension = recentAttempts.length > 0
+            ? recentAttempts.reduce((sum, attempt) => sum + attempt.aiResponse.comprehension, 0) / recentAttempts.length
+            : 0;
+
+          if (avgComprehension <= 0.4) {
+            strugglingItems.push({ item, averageComprehension: avgComprehension });
           }
         });
       }

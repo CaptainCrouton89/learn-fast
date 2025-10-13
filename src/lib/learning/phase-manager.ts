@@ -14,7 +14,7 @@ import { getUnmasteredBackgroundKnowledge } from './question-selector';
  *
  * Thresholds:
  * - Initialization → Background-Knowledge: Automatic (first question)
- * - Background-Knowledge → Concept-Learning: All background items ≥ 0.8 comprehension
+ * - Background-Knowledge → Concept-Learning: All background items ≥ 0.6 comprehension
  * - Concept-Learning → Memorization: ALL topics ≥ 0.8 (80% mastery threshold)
  * - Memorization → Next Concept: ALL items ≥ 2 successful recalls
  * - All Concepts → Drawing-Connections: Manual
@@ -47,8 +47,8 @@ export async function checkPhaseTransition(
         break;
       }
 
-      // Check if all background knowledge items have reached 0.8 comprehension threshold
-      const unmasteredBackground = getUnmasteredBackgroundKnowledge(backgroundProgress);
+      // Check if all background knowledge items have reached 0.6 comprehension threshold
+      const unmasteredBackground = getUnmasteredBackgroundKnowledge(backgroundProgress, 0.6);
 
       if (unmasteredBackground.length === 0) {
         // Get the first concept to start with
