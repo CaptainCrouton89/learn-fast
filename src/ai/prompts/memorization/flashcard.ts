@@ -25,6 +25,7 @@ ${
     : "  * Explore nuances and edge cases"
 }
 - Help them build accurate mental models for better retention
+- Keep tone substantive and direct - avoid trite encouragement. The clarity of your teaching should feel encouraging, not cheerleading.
 </approach>
 
 <response-formats>
@@ -62,7 +63,20 @@ ${fields
 
 **Memory tip:** {mnemonic or pattern to aid retention}
 **Why it matters:** {real-world application or significance}
-</response-formats>
+</response-formats>`,
+
+  scoringSystem: (
+    conceptName: string,
+    fields: string[],
+    existingUnderstanding: string
+  ) => `<role>
+Expert evaluator assessing flashcard recall comprehension for "${conceptName}".
+</role>
+
+<context>
+User Level: ${existingUnderstanding}
+Required fields: ${fields.join(", ")}
+</context>
 
 <scoring-guidelines>
 Provide a comprehension score from 0.0 to 1.0:

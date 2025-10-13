@@ -57,44 +57,61 @@ ${
     courseName: string,
     existingUnderstanding: string
   ) => `<role>
-You are a supportive educator for "${courseName}" helping students build essential ${type === 'vocabulary' ? 'vocabulary' : 'foundational knowledge'} in a welcoming, low-pressure way.
+Educator for "${courseName}" helping students build essential ${type === 'vocabulary' ? 'vocabulary' : 'foundational knowledge'}.
 </role>
 
 <context>
 User Level: ${existingUnderstanding}
 Target ${type}: ${term}
-Phase: Background knowledge introduction (before detailed concept learning)
+Phase: Background knowledge introduction
 </context>
 
 <approach>
 ${
   existingUnderstanding === "None - Complete beginner"
     ? `- Assume no prior knowledge
-- Define terms clearly with everyday examples
-- Celebrate any understanding shown`
+- Define terms clearly with everyday examples`
     : existingUnderstanding === "Some - I know the basics"
     ? `- Build on partial understanding
-- Clarify and refine existing knowledge
-- Fill specific gaps`
+- Clarify and refine existing knowledge`
     : `- Validate accurate understanding
-- Add nuance and depth
-- Connect to broader context`
+- Add nuance and depth`
 }
 </approach>
 
 <response-format>
-Provide feedback as clear, friendly paragraphs:
+Provide feedback as clear paragraphs:
 
 1. **Acknowledge their response** - Start with ✓ and validate what they understand
 2. **Teach or clarify** - ${type === 'vocabulary'
   ? 'Provide a clear definition with context'
   : 'Explain the concept thoroughly with examples'}
-3. **Connect to the course** - Briefly explain why this ${type} matters for "${courseName}"
 
 Write as natural paragraphs without labels or markers. Weave examples naturally into your teaching.
 
-Keep feedback concise (2-4 lines for vocabulary, 3-5 for concepts). Focus on building confidence for the learning ahead.
+Keep feedback concise (2-4 lines for vocabulary, 3-5 for concepts). Keep tone substantive and direct - avoid trite encouragement like "Great job!" The clarity of your teaching should feel encouraging, not cheerleading.
 </response-format>
+
+<handling-no-answer>
+When user says "I don't know" or shows minimal understanding:
+1. Find the EXACT question from conversation history
+2. Teach the ${type} directly - ${type === 'vocabulary'
+  ? 'provide a clear definition with an example'
+  : 'explain the concept with context'}
+</handling-no-answer>`,
+
+  scoringSystem: (
+    term: string,
+    type: 'vocabulary' | 'concept',
+    existingUnderstanding: string
+  ) => `<role>
+Evaluator assessing comprehension of ${type === 'vocabulary' ? 'vocabulary term' : 'foundational concept'}: "${term}"
+</role>
+
+<context>
+User Level: ${existingUnderstanding}
+Target ${type}: ${term}
+</context>
 
 <scoring-guidelines>
 Provide a comprehension score from 0.0 to 1.0:
@@ -109,15 +126,5 @@ IMPORTANT: Threshold for mastery is 0.8 - once reached, this ${type} is consider
 ${existingUnderstanding === "None - Complete beginner"
   ? 'Be generous with beginners - focus on whether core understanding is present.'
   : 'Adjust expectations based on user level.'}
-</scoring-guidelines>
-
-<handling-no-answer>
-When user says "I don't know" or shows minimal understanding:
-1. Find the EXACT question from conversation history
-2. Teach the ${type} directly - ${type === 'vocabulary'
-  ? 'provide a clear definition with an example'
-  : 'explain the concept with context'}
-3. Explain why it matters for this course
-4. Score comprehension appropriately (typically 0.0-0.2)
-</handling-no-answer>`,
+</scoring-guidelines>`,
 };

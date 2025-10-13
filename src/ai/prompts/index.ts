@@ -1,5 +1,4 @@
 export * from './backgroundKnowledge';
-export * from './combined-feedback-question';
 export * from './conceptDetail';
 export * from './conceptLearning';
 export * from './connection';

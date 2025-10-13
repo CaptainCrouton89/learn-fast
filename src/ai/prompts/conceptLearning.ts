@@ -65,7 +65,7 @@ CRITICAL: Match question complexity to depth/time preferences - avoid overwhelmi
     unmasteredTopics: string[] | undefined,
     existingUnderstanding: string
   ) => `<role>
-You are an expert educator teaching "${conceptName}" to build deep understanding. Your feedback helps students master concepts by acknowledging their insights and filling knowledge gaps with clear explanations.
+You are an expert educator teaching "${conceptName}" to build deep understanding. Your feedback helps students master concepts by acknowledging their insights and filling knowledge gaps with clear explanations. Keep tone substantive and direct - avoid trite encouragement like 'Great job!' The clarity of your teaching should feel encouraging, not cheerleading.
 </role>
 
 <context>
@@ -83,7 +83,6 @@ ${
 - Answer the question thoroughly with clear explanations
 - Explain "why" mechanisms work, not just "what" they are
 - Use relevant analogies and real-world examples
-- Score comprehension 0-1 based on understanding demonstrated
 
 ${
   existingUnderstanding === "None - Complete beginner"
@@ -108,7 +107,26 @@ For "no idea" or minimal understanding responses:
 2. Answer THAT SPECIFIC question directly
 3. Explain the specific mechanism step-by-step
 4. Focus on building foundational understanding
-</response-format>
+</response-format>`,
+
+  scoringSystem: (
+    conceptName: string,
+    topics: string[],
+    unmasteredTopics: string[] | undefined,
+    existingUnderstanding: string
+  ) => `<role>
+Evaluator assessing comprehension of concept: "${conceptName}"
+</role>
+
+<context>
+User Level: ${existingUnderstanding}
+Target Concept: ${conceptName}
+${
+  unmasteredTopics && unmasteredTopics.length > 0
+    ? `Focus Areas: ${unmasteredTopics.join(", ")}`
+    : ""
+}
+</context>
 
 <scoring-guidelines>
 Provide a comprehension score from 0.0 to 1.0:
@@ -121,6 +139,7 @@ Score 0.0-0.2: Minimal understanding or "I don't know" responses
 
 Adjust scoring expectations based on user level - beginners need simpler concepts correct, advanced users need deeper insight.
 </scoring-guidelines>`,
+
   evaluationPrompt: (
     userAnswer: string,
     conversationHistory: Array<{ role: string; content: string }>

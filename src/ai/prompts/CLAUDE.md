@@ -19,7 +19,10 @@ Benefits: ~200ms faster feedback, parallel score calculation (~1-2s), cleaner se
 - `memorization/flashcard.ts` - Flashcard memorization
 - `memorization/conceptAwareHighLevel.ts` - Concept-aware high-level questions
 
-Each exports `questionSystem()` and `evaluationSystem()`.
+Each exports THREE functions:
+- `questionSystem()` - Generates initial question prompt
+- `evaluationSystem()` - Streams educational feedback (no score)
+- `scoringSystem()` - Parallel scoring prompt (0-1 comprehension score)
 
 **Follow-Up Question Prompts** (`followUpQuestion.ts`):
 Generates next question based on comprehension score and history:
@@ -45,15 +48,19 @@ Generates next question based on comprehension score and history:
 - `connection.ts` - Concept relationship prompts
 - `learningGoalSuggestion.ts` - Goal refinement
 - `topicRefinement.ts` - Topic breakdown
-- `combined-feedback-question.ts` - Legacy combined prompt (being phased out)
 
 ## Key Patterns
 
 **Evaluation System:**
 ```typescript
 evaluationSystem: (params) => `<role>Expert educator</role>
-<scoring-guidelines>0.9-1.0: Complete | 0.7-0.8: Solid | ...</scoring-guidelines>
 <response-format>Feedback as flowing paragraphs</response-format>`
+```
+
+**Scoring System:**
+```typescript
+scoringSystem: (params) => `<role>Evaluator</role>
+<scoring-guidelines>0.9-1.0: Complete | 0.7-0.8: Solid | ...</scoring-guidelines>`
 ```
 
 **Follow-Up Questions:**
@@ -67,4 +74,4 @@ Output ONLY question text.`
 - XML-style tags for structure (`<role>`, `<guidelines>`)
 - 0-1 scoring based on comprehension
 - Always specify response length ("In 2-3 sentences...")
-- Evaluation prompts: feedback only (score calculated separately)
+- Evaluation prompts: feedback only (no score mixing)
