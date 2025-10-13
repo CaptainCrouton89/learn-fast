@@ -1,15 +1,15 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { MessageStream, type Message } from "./message-stream";
-import { Loader2, AlertCircle } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import type { QuestionData, EvaluationData } from "@/lib/learning/types";
-import type { ConceptProgressTracking } from "@/types/course";
-import { useCourseMetadata, useCourseProgress, useNextQuestion } from "@/lib/swr/hooks";
+import { Textarea } from "@/components/ui/textarea";
 import { useSpeechToText } from "@/hooks/useSpeechToText";
+import type { QuestionData } from "@/lib/learning/types";
+import { useCourseMetadata, useCourseProgress, useNextQuestion } from "@/lib/swr/hooks";
+import type { ConceptProgressTracking } from "@/types/course";
+import { AlertCircle, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { MessageStream, type Message } from "./message-stream";
 import { VoiceRecordingButton } from "./voice-recording-button";
 
 interface LearningCanvasProps {
@@ -148,15 +148,18 @@ export function LearningCanvas({
     stopRecording
   } = useSpeechToText((transcribedText) => {
     setAnswer(prev => {
+
       // If not in a recording session, just append (shouldn't happen)
       if (recordingStartPosRef.current === null) {
-        return prev + (prev ? " " : "") + transcribedText;
+        const updated = prev + (prev ? " " : "") + transcribedText;
+        return updated;
       }
 
       // Replace text from recording start position with new cumulative transcript
       const beforeRecording = prev.slice(0, recordingStartPosRef.current);
       const separator = beforeRecording && transcribedText ? " " : "";
-      return beforeRecording + separator + transcribedText;
+      const updated = beforeRecording + separator + transcribedText;
+      return updated;
     });
   });
 
@@ -206,7 +209,6 @@ export function LearningCanvas({
         throw new Error("No progress data available");
       }
 
-      console.log('[LearningCanvas] Session memory:', progress.session_memory?.messages);
 
       // Convert session_memory to messages
       if (progress.session_memory?.messages) {
@@ -214,17 +216,14 @@ export function LearningCanvas({
           progress.session_memory.messages
         );
 
-        console.log('[LearningCanvas] Converted messages:', historyMessages);
         setMessages(historyMessages);
 
         // Check if we already have an unanswered question
         if (historyMessages.length > 0) {
           const lastMessage = historyMessages[historyMessages.length - 1];
-          console.log('[LearningCanvas] Last message:', lastMessage);
 
           // If last message is a question (not followed by an answer), restore it
           if (lastMessage.type === "question" && lastMessage.questionData) {
-            console.log('[LearningCanvas] Restoring unanswered question from history');
             setCurrentQuestion(lastMessage.questionData);
             setIsInitialized(true);
             return;
@@ -239,7 +238,6 @@ export function LearningCanvas({
               secondToLast.questionData &&
               lastMessage.role === "system"
             ) {
-              console.log('[LearningCanvas] Restoring question before system message');
               setCurrentQuestion(secondToLast.questionData);
               setIsInitialized(true);
               return;
@@ -249,7 +247,6 @@ export function LearningCanvas({
       }
 
       // If no pending question in history, trigger SWR fetch
-      console.log('[LearningCanvas] No pending question found, triggering SWR fetch');
       setShouldFetchQuestion(true);
       setIsInitialized(true);
     } catch (err) {
@@ -264,7 +261,6 @@ export function LearningCanvas({
 
   useEffect(() => {
     if (nextQuestion && !isLoadingQuestion) {
-      console.log('[LearningCanvas] Received question from SWR:', nextQuestion);
       const questionData: QuestionData = nextQuestion as QuestionData;
       addQuestionMessage(questionData);
       setCurrentQuestion(questionData);
