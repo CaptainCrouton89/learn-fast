@@ -10,7 +10,6 @@ import { z } from 'zod';
 
 const SkipPhaseRequestSchema = z.object({
   currentPhase: z.string(),
-  nextPhase: z.string(),
 });
 
 export async function POST(
@@ -40,7 +39,7 @@ export async function POST(
 
     // Parse request body
     const body = await req.json();
-    const { currentPhase, nextPhase } = SkipPhaseRequestSchema.parse(body);
+    const { currentPhase } = SkipPhaseRequestSchema.parse(body);
 
     // Fetch current progress
     const { data: progress, error: progressError } = await supabase
@@ -66,6 +65,50 @@ export async function POST(
     }
 
     const courseData = course.course_data as any;
+
+    // Calculate the correct next phase based on current phase and course structure
+    let nextPhase: string;
+
+    switch (currentPhase) {
+      case 'initialization':
+      case 'background-knowledge':
+        nextPhase = 'concept-learning';
+        break;
+
+      case 'concept-learning':
+        nextPhase = 'memorization';
+        break;
+
+      case 'memorization': {
+        // Check if there are more concepts after current one
+        const currentConceptName = progress.current_concept;
+        if (!currentConceptName) {
+          throw new Error('No current concept set during memorization phase');
+        }
+
+        const currentIndex = courseData.concepts.findIndex(
+          (c: any) => c.name === currentConceptName
+        );
+
+        if (currentIndex === -1) {
+          throw new Error(`Current concept "${currentConceptName}" not found in course data`);
+        }
+
+        const hasMoreConcepts = currentIndex < courseData.concepts.length - 1;
+
+        // If more concepts exist, go back to concept-learning for next concept
+        // Otherwise, move to drawing-connections
+        nextPhase = hasMoreConcepts ? 'concept-learning' : 'drawing-connections';
+        break;
+      }
+
+      case 'drawing-connections':
+        nextPhase = 'complete';
+        break;
+
+      default:
+        throw new Error(`Cannot skip from phase: ${currentPhase}`);
+    }
 
     // Mark current phase as complete based on phase type
     let updatedProgress = { ...progress } as any;
@@ -153,13 +196,53 @@ export async function POST(
     // Update phase
     updatedProgress.current_phase = nextPhase;
 
+    // Set current_concept when transitioning to concept-learning phase
+    if (nextPhase === 'concept-learning') {
+      // If coming from background-knowledge, start with first concept
+      if (currentPhase === 'background-knowledge' || currentPhase === 'initialization') {
+        const firstConcept = courseData.concepts?.[0];
+        if (!firstConcept) {
+          throw new Error('No concepts found in course data. Cannot transition to concept-learning phase.');
+        }
+        updatedProgress.current_concept = firstConcept.name;
+      }
+      // If coming from memorization, advance to next concept
+      else if (currentPhase === 'memorization') {
+        const currentConceptName = progress.current_concept;
+        if (!currentConceptName) {
+          throw new Error('No current concept set. Cannot advance to next concept.');
+        }
+
+        const currentIndex = courseData.concepts.findIndex(
+          (c: any) => c.name === currentConceptName
+        );
+
+        if (currentIndex === -1) {
+          throw new Error(`Current concept "${currentConceptName}" not found in course data.`);
+        }
+
+        const nextConcept = courseData.concepts[currentIndex + 1];
+        if (!nextConcept) {
+          throw new Error(`No more concepts after "${currentConceptName}". Should transition to drawing-connections.`);
+        }
+
+        updatedProgress.current_concept = nextConcept.name;
+      }
+    }
+
+    // Clear session memory to reset conversation history for new phase
+    // This prevents stale questions from previous phase from being served
+    updatedProgress.session_memory = { messages: [] };
+
     // Save to database
     const { data: savedProgress, error: updateError } = await supabase
       .from('course_progress')
       .update({
         current_phase: nextPhase,
+        current_concept: updatedProgress.current_concept,
         background_knowledge_progress: updatedProgress.background_knowledge_progress,
         concepts_progress: updatedProgress.concepts_progress,
+        session_memory: updatedProgress.session_memory,
         last_accessed_at: new Date().toISOString(),
       })
       .eq('course_id', courseId)
@@ -174,6 +257,8 @@ export async function POST(
     return NextResponse.json({
       updatedProgress: savedProgress,
       message: `Successfully skipped ${currentPhase} phase`,
+      // Signal frontend to fetch new question (session_memory is now empty)
+      shouldRefetchQuestion: true,
     });
   } catch (error) {
     console.error('Skip phase error:', error);
