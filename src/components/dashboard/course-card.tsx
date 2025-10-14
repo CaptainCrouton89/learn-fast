@@ -80,7 +80,7 @@ export function CourseCard({
   return (
     <Card className="group hover:shadow-md transition-shadow">
       <div className="p-4">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           {/* Left section: Title, description, metadata */}
           <div className="flex-1 min-w-0 space-y-2">
             <div className="flex items-center gap-2">
@@ -116,7 +116,7 @@ export function CourseCard({
 
           {/* Middle section: Progress (if started) */}
           {hasStarted && !isCompleted && (
-            <div className="w-32 shrink-0">
+            <div className="w-full md:w-32 shrink-0">
               <div className="space-y-1">
                 <div className="flex justify-between text-xs">
                   <span className="text-muted-foreground">Progress</span>
