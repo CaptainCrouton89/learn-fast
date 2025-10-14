@@ -129,8 +129,8 @@ Generate a JSON object matching this EXACT structure:
       "name": string,          // Concept name
       "high-level": string[],  // High-level topics/principles for this concept
       "memorize": {
-        "fields": string[],    // 3-4 domain-specific field names (NOT "Term", "Definition")
-        "items": string[]      // Items to memorize across those fields
+        "fields": string[],    // 3-4 domain-specific property names (e.g., "Atomic Number", "Uses")
+        "items": string[]      // Entity names that can be described using these fields (e.g., ["Carbon", "Oxygen"])
       }
     }
   ],
@@ -149,9 +149,11 @@ Generate a JSON object matching this EXACT structure:
 **Per-Concept Allocation**: ~${Math.floor((timeConfig.hours * 60) / parseInt(timeConfig.concepts.split("-")[1] || "2"))} minutes each
 
 Scale memorization items within each concept:
-- 15-30min: 3-5 items per concept (essentials only)
-- 1-3 hours: 5-8 items per concept (practical focus)
-- 1+ days: 8-12 items per concept (comprehensive coverage)
+- 15-30min: 3-5 entity names per concept (essentials only)
+- 1-3 hours: 5-8 entity names per concept (practical focus)
+- 1+ days: 8-12 entity names per concept (comprehensive coverage)
+
+**Remember:** Items are entity NAMES only (e.g., "Riesling", "Carbon", "Quicksort"), not descriptions or field values.
 </time-scaling-requirements>
 
 <depth-guidelines>
@@ -226,6 +228,65 @@ Examples:
 - Historical Events: "Date/Period", "Key Figures", "Long-term Impact"
 - Programming Patterns: "Problem Solved", "Implementation", "Trade-offs"
 </field-principles>
+
+<memorization-structure>
+**Critical Understanding: Fields Describe Items**
+
+Think of memorization as a table where:
+- **Fields** = Column headers (properties/attributes)
+- **Items** = Row names (entities that share those properties)
+- ALL items in a concept MUST be describable using the SAME fields
+
+**Example Table:**
+| Item Name   | Residual Sugar (g/L) | Food Pairings  | Common Regions |
+|-------------|---------------------|----------------|----------------|
+| Riesling    | 15-45               | Seafood        | Germany        |
+| Chardonnay  | 0-5                 | Chicken        | Burgundy       |
+
+**How This Works in Learning:**
+1. Course generation: Store fields + item names only (AI doesn't generate field values)
+2. Question generation: "What can you tell me about **Riesling**? Focus on: Residual Sugar (g/L), Food Pairings, Common Regions"
+3. AI evaluation: Uses fields as a rubric to assess student answers
+4. AI teaching: Provides field values dynamically based on its knowledge
+
+**✓ CORRECT Pairings:**
+
+Elements (Chemistry):
+- Fields: ["Atomic Number", "Electron Configuration", "Industrial Uses"]
+- Items: ["Carbon", "Oxygen", "Iron", "Gold"] ← Entity names only
+
+Algorithms (CS):
+- Fields: ["Time Complexity", "Space Complexity", "Ideal Use Cases"]
+- Items: ["Quicksort", "Merge Sort", "Binary Search"] ← Algorithm names only
+
+Wine Varietals:
+- Fields: ["Residual Sugar (g/L)", "Food Pairings", "Common Regions"]
+- Items: ["Riesling", "Chardonnay", "Pinot Grigio"] ← Varietal names only
+
+Historical Events:
+- Fields: ["Date/Period", "Key Figures", "Long-term Impact"]
+- Items: ["French Revolution", "Industrial Revolution", "World War I"] ← Event names only
+
+Psychedelic Effects:
+- Fields: ["Mechanism of Action", "Duration", "Therapeutic Applications", "Risk Profile"]
+- Items: ["Psilocybin", "LSD", "MDMA", "Ketamine"] ← Substance names only
+
+**❌ INCORRECT Pairings:**
+
+BAD - Items are descriptions, not entity names:
+- Fields: ["Type of Change", "Side Effects"]
+- Items: ["Hyperconnectivity among cortical areas", "Transient anxiety"] ← Descriptions, not entities
+
+BAD - Items can't share the same fields:
+- Fields: ["Atomic Number", "Electron Config"]
+- Items: ["French Revolution", "Oxygen"] ← Historical event + element don't share properties
+
+BAD - Fields are questions/prompts instead of properties:
+- Fields: ["What does it do?", "When is it used?"]
+- Items: ["Binary Search"] ← Fields must be property names, not questions
+
+**Key Rule:** If you can't imagine all items as rows in a table with fields as columns, the structure is wrong.
+</memorization-structure>
 
 <concept-ordering>
 Order concepts by dependency and progressive complexity:

@@ -5,73 +5,61 @@ AI prompt templates for course generation and learning interactions.
 ## Split Evaluation Pattern
 
 Learning interactions use separate prompts for concurrent AI operations:
+1. **Feedback Generation** (`evaluationSystem`) - Streams educational feedback
+2. **Score Calculation** (parallel `scoringSystem`) - Returns 0-1 comprehension score
 
-1. **Feedback Generation** (`*Prompts.evaluationSystem`) - Streams educational feedback
-2. **Score Calculation** (parallel `generateObject`) - Returns 0-1 comprehension score
+Benefits: ~200ms faster feedback, parallel scoring (~1-2s), cleaner separation.
 
-Benefits: ~200ms faster feedback, parallel score calculation (~1-2s), cleaner separation.
+## Prompt Module Structure
 
-## Prompt Modules
-
-**Evaluation Prompts** (used by `parallel-evaluator.ts`):
-- `backgroundKnowledge.ts` - Background knowledge phase (vocabulary/foundational concepts before course)
-- `conceptLearning.ts` - Concept-learning phase
-- `memorization/flashcard.ts` - Flashcard memorization
-- `memorization/conceptAwareHighLevel.ts` - Concept-aware high-level questions
+**Evaluation Prompts** (`parallel-evaluator.ts` consumers):
+- `backgroundKnowledge.ts`, `conceptLearning.ts`, `memorization/*.ts`
 
 Each exports THREE functions:
-- `questionSystem()` - Generates initial question prompt
-- `evaluationSystem()` - Streams educational feedback (no score)
-- `scoringSystem()` - Parallel scoring prompt (0-1 comprehension score)
+- `questionSystem()` - Initial question prompt
+- `evaluationSystem()` - Streams feedback only (no score)
+- `scoringSystem()` - Parallel 0-1 comprehension score
 
-**Follow-Up Question Prompts** (`followUpQuestion.ts`):
-Generates next question based on comprehension score and history:
-- `backgroundKnowledge()` - Essential vocabulary/concepts before course content (0.8 mastery threshold)
-- `highLevel()` - Exploratory Socratic questions about course overview (tracks unmastered topics)
-- `conceptLearning()` - Deep dive questions on specific topics (focuses on unmastered topics)
-- `memorization()` - Flashcard recall questions
+**Follow-Up Prompts** (`followUpQuestion.ts`):
+- `backgroundKnowledge()` - Vocabulary/concepts before course (0.8 mastery threshold)
+- `highLevel()` - Exploratory questions tracking unmastered topics
+- `conceptLearning()` - Deep dive on specific unmastered topics
+- `memorization()` - Flashcard recall
 
-**Course Generation** (`course-generator.ts`):
-- `getCourseGenerationPrompt()` - Generates CourseJSON including:
-  - `backgroundKnowledge` array (AI-determined vocabulary + foundational concepts)
-    - Two types: `vocabulary` (terms/jargon) and `concept` (prerequisite ideas)
-    - AI decides content entirely - no prescriptive counts or scaling
-    - Selection criteria: cross-concept relevance, prerequisite necessity, quality over quantity
-  - Concepts with high-level topics and memorization items
-  - Drawing-connections scenarios
-  - Domain-specific memorization fields (NOT "Term/Definition")
-- Time scaling: Maps user preference to concept/connection counts
-- Depth scaling: overview/standard/comprehensive detail levels
+## Course Generation (`course-generator.ts`)
 
-**Other Modules:**
-- `conceptDetail.ts` - Detailed concept learning with time-scaling
-- `connection.ts` - Concept relationship prompts
-- `learningGoalSuggestion.ts` - Goal refinement
-- `topicRefinement.ts` - Topic breakdown
+**backgroundKnowledge** array:
+- Two types: `vocabulary` (terms/jargon) and `concept` (prerequisite ideas)
+- AI determines content entirely - no prescriptive counts
+- Selection: cross-concept relevance, prerequisite necessity, quality over quantity
 
-## Key Patterns
-
-**Evaluation System:**
-```typescript
-evaluationSystem: (params) => `<role>Expert educator</role>
-<response-format>Feedback as flowing paragraphs</response-format>`
+**Memorization structure** (table-based):
+```
+fields: ["Atomic Number", "Uses"]         ← Column headers (properties)
+items: ["Carbon", "Oxygen"]               ← Row names (entity names only)
 ```
 
-**Scoring System:**
-```typescript
-scoringSystem: (params) => `<role>Evaluator</role>
-<scoring-guidelines>0.9-1.0: Complete | 0.7-0.8: Solid | ...</scoring-guidelines>`
-```
+**Core principle:** Fields describe properties that ALL items share.
 
-**Follow-Up Questions:**
-```typescript
-followUpQuestion: (context, score, history) => `<task>Generate next question
-Adapt difficulty: 0.0-0.3 simpler | 0.4-0.6 different angle | 0.7-1.0 harder</task>
-Output ONLY question text.`
-```
+Think of it as a table:
+- Fields = column headers (properties/attributes)
+- Items = row names (entities with those properties)
+- AI doesn't generate field values during generation - they're provided dynamically during learning
 
-**Conventions:**
-- XML-style tags for structure (`<role>`, `<guidelines>`)
-- 0-1 scoring based on comprehension
-- Always specify response length ("In 2-3 sentences...")
+**✓ Valid examples:**
+- Elements: fields `["Atomic Number", "Uses"]`, items `["Carbon", "Oxygen"]`
+- Algorithms: fields `["Time Complexity", "Use Cases"]`, items `["Quicksort", "Binary Search"]`
+- Substances: fields `["Mechanism", "Duration"]`, items `["Psilocybin", "LSD"]`
+
+**❌ Invalid:**
+- Items are descriptions instead of entity names
+- Items can't share the same fields (mixing categories)
+- Fields are questions ("What does it do?") instead of properties
+
+## Prompt Conventions
+
+- XML-style tags: `<role>`, `<guidelines>`, `<task>`
+- 0-1 scoring: 0.0-0.3 (weak) → 0.4-0.6 (partial) → 0.7-0.8 (solid) → 0.9-1.0 (complete)
+- Response length specified: "In 2-3 sentences..."
 - Evaluation prompts: feedback only (no score mixing)
+- Follow-up prompts: adapt difficulty based on score, output ONLY question text

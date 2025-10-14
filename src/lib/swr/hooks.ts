@@ -8,6 +8,7 @@ import useSWR, { mutate } from 'swr';
 import useSWRMutation from 'swr/mutation';
 import type { Course, CourseWithProgress, CourseProgress, GenerateCourseRequest } from '@/types/course';
 import type { FolderTree, CreateFolderRequest, DeleteFolderResponse, MoveCourseRequest } from '@/types/folder';
+import type { UserStreaksResponse } from '@/types/streak';
 import { fetcher, FetchError } from './fetcher';
 
 /**
@@ -352,5 +353,26 @@ export function useNextQuestion(courseId: string | null, shouldFetch: boolean) {
     isLoading,
     isError: error,
     mutate, // Allows manual revalidation after answer submission
+  };
+}
+
+/**
+ * Hook to fetch global user streaks
+ */
+export function useUserStreaks() {
+  const { data, error, isLoading, mutate } = useSWR<UserStreaksResponse>(
+    '/api/user/streaks',
+    fetcher,
+    {
+      revalidateOnFocus: true, // Refresh when tab regains focus to show updated streaks
+      dedupingInterval: 5000, // Dedupe requests within 5 seconds
+    }
+  );
+
+  return {
+    streaks: data,
+    isLoading,
+    isError: error,
+    mutate,
   };
 }

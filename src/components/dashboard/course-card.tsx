@@ -1,19 +1,19 @@
 "use client";
 
-import { useState } from "react";
-import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { BookOpen, Clock, MoreVertical, Play, Trash2, FolderInput } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
+import { Progress } from "@/components/ui/progress";
 import { CourseMetadata } from "@/types/course";
+import { formatDistanceToNow } from "date-fns";
+import { BookOpen, Clock, FolderInput, MoreVertical, Play, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { MoveCourseDialog } from "./move-course-dialog";
 
 interface CourseCardProps {
@@ -78,7 +78,7 @@ export function CourseCard({
     : 0;
 
   return (
-    <Card className="group hover:shadow-md transition-shadow">
+    <Card className="group hover:shadow-md transition-shadow py-2">
       <div className="p-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           {/* Left section: Title, description, metadata */}

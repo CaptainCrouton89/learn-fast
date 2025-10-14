@@ -41,18 +41,22 @@ export type Database = {
     Tables: {
       course_progress: {
         Row: {
+          background_knowledge_progress: Json | null
           completed_at: string | null
           completed_lessons: string[] | null
           completed_modules: number[] | null
           concepts_progress: Json | null
+          connections_progress: Json | null
           course_id: string
           current_concept: string | null
+          current_course_streak: number | null
           current_lesson: number
           current_module: number
           current_phase: string | null
           existing_understanding: string | null
           id: string
           last_accessed_at: string
+          longest_course_streak: number | null
           performance: Json | null
           session_memory: Json | null
           started_at: string
@@ -60,18 +64,22 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          background_knowledge_progress?: Json | null
           completed_at?: string | null
           completed_lessons?: string[] | null
           completed_modules?: number[] | null
           concepts_progress?: Json | null
+          connections_progress?: Json | null
           course_id: string
           current_concept?: string | null
+          current_course_streak?: number | null
           current_lesson?: number
           current_module?: number
           current_phase?: string | null
           existing_understanding?: string | null
           id?: string
           last_accessed_at?: string
+          longest_course_streak?: number | null
           performance?: Json | null
           session_memory?: Json | null
           started_at?: string
@@ -79,18 +87,22 @@ export type Database = {
           user_id: string
         }
         Update: {
+          background_knowledge_progress?: Json | null
           completed_at?: string | null
           completed_lessons?: string[] | null
           completed_modules?: number[] | null
           concepts_progress?: Json | null
+          connections_progress?: Json | null
           course_id?: string
           current_concept?: string | null
+          current_course_streak?: number | null
           current_lesson?: number
           current_module?: number
           current_phase?: string | null
           existing_understanding?: string | null
           id?: string
           last_accessed_at?: string
+          longest_course_streak?: number | null
           performance?: Json | null
           session_memory?: Json | null
           started_at?: string
@@ -146,11 +158,42 @@ export type Database = {
         }
         Relationships: []
       }
+      user_streaks: {
+        Row: {
+          created_at: string
+          current_streak: number
+          last_activity_date: string
+          longest_streak: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          current_streak?: number
+          last_activity_date: string
+          longest_streak?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          current_streak?: number
+          last_activity_date?: string
+          longest_streak?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      execute_sql: {
+        Args: { params?: Json; query: string }
+        Returns: Json
+      }
       get_concept_comprehension: {
         Args: { concept_name: string; concepts_progress_data: Json }
         Returns: number

@@ -8,6 +8,7 @@ import { DeleteCourseDialog } from "@/components/dashboard/delete-course-dialog"
 import { FolderSidebar } from "@/components/dashboard/folder-sidebar";
 import { FolderBreadcrumb } from "@/components/dashboard/folder-breadcrumb";
 import { CreateFolderDialog } from "@/components/dashboard/create-folder-dialog";
+import { StreakCard } from "@/components/dashboard/streak-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Plus, Search, Sparkles, Folder } from "lucide-react";
@@ -131,6 +132,11 @@ export default function DashboardPage() {
         {/* Main content area */}
         <main className="flex-1 overflow-auto">
           <div className="container mx-auto px-4 py-6">
+            {/* Streak Card */}
+            <div className="mb-6 max-w-sm">
+              <StreakCard />
+            </div>
+
             {/* Breadcrumb and Search */}
             <div className="mb-6 space-y-4">
               <FolderBreadcrumb
