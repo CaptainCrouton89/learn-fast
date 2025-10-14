@@ -28,8 +28,8 @@ POST endpoint for submitting answers with streaming SSE feedback.
 1. **Validate phase** - Reject if question type doesn't match current phase
 2. **Start parallel AI calls** - `evaluateAnswerParallel()`
 3. **Stream feedback + score** - Send `text-delta` and `score` events independently
-4. **Database ops** - `autoSaveProgress()` + `recordFlashcardAttempt()` + phase transition check
-5. **Generate follow-up** - **ALWAYS** `selectNextQuestion()` + stream `question-delta` events
+4. **Database ops** - `autoSaveProgress()` + `recordFlashcardAttempt()` + phase transition check + streak updates
+5. **Generate follow-up** - **ALWAYS** `selectNextQuestion()` THEN stream AI question generation
 6. **Send metadata** - `metadata` event with `updatedProgress` + `questionData` + `[DONE]`
 
 ## SSE Event Types
@@ -61,17 +61,26 @@ Missing fields throw errors (no fallbacks).
 
 ## Follow-Up Question Logic
 
-**Centralized Selection** (ALL phases):
-- Every phase uses `selectNextQuestion()` with fresh DB data + `recentAnswerContext`
-- Phases: initialization, background-knowledge, high-level, concept-learning, memorization, drawing-connections
-- Anti-repetition via session_memory
-- NEVER manual selection - always defer to centralized algorithm
+**Two-Step Process (ALL phases)**:
+1. `selectNextQuestion()` with fresh DB data + `recentAnswerContext` → returns target (topic/item/term)
+2. AI streaming with phase-specific prompt + target from step 1
 
-**Phase-specific metadata saved to session_memory**:
+**Anti-repetition**: Centralized algorithm uses session_memory to avoid repeating questions
+
+**Phase-specific follow-up metadata saved to session_memory**:
 - `initialization`/`background-knowledge`: `targetBackgroundTerm`, `backgroundType`
 - `high-level`/`concept-learning`: `targetTopic`, `concept`
 - `memorization`: `targetItem`, `concept`
-- `drawing-connections`: `targetItem` only (synthesis questions)
+- `drawing-connections`: `targetItem` only (synthesis questions, sent as `concept` type in questionData)
+
+## Streak Tracking
+
+**Dual Streak System** (lines 330-389):
+- Global streak (`user_streaks` table) - tracks activity across all courses
+- Per-course streak (`course_progress.current_course_streak`) - tracks per-course consistency
+- Updates on every answer submission
+- Uses `calculateStreakUpdate()` from `@/types/streak.ts`
+- Non-blocking: errors logged but don't fail answer processing
 
 ## Common Mistakes
 
@@ -81,5 +90,5 @@ Missing fields throw errors (no fallbacks).
 **❌ Wrong Content-Type**: Must be `text/event-stream`
 **❌ Missing required fields**: Throws error, no fallbacks
 **❌ Ignoring phase mismatch**: Frontend must refresh on `PHASE_MISMATCH` error
-**❌ Manual topic selection**: ALWAYS use centralized `selectNextQuestion()`
+**❌ Manual target selection**: ALWAYS use centralized `selectNextQuestion()` before AI generation
 **❌ Synthesis without targetItem**: Drawing-connections phase requires targetItem in questionData

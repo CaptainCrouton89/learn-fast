@@ -131,6 +131,7 @@ export function createMockCourseProgress(
     performance: null,
     concepts_progress: null,
     background_knowledge_progress: null,
+    connections_progress: null,
     started_at: new Date().toISOString(),
     last_accessed_at: new Date().toISOString(),
     completed_at: null,

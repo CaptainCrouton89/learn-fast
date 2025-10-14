@@ -22,11 +22,16 @@ Interactive learning UI components for the adaptive learning system.
 - **Question data structure**:
   - Background knowledge questions: `{ questionType: 'background-knowledge', targetBackgroundTerm, backgroundType }`
   - Concept questions: `{ questionType: 'concept', concept, targetTopic }`
+  - Flashcard questions: `{ questionType: 'flashcard', concept, targetItem, fields }` (memorization phase)
 - **Conversation history**: Backend `session_memory` is the single source of truth
   - Loaded via SWR on mount
   - Messages hydrated from `session_memory.messages` array on initialization
   - Local `isInitialized` flag prevents re-initialization on subsequent renders
-  - **Strict validation**: Throws error if session_memory lacks `targetBackgroundTerm` or `targetTopic` metadata (legacy data not supported)
+  - **Strict validation**: Throws error if session_memory lacks `targetBackgroundTerm`, `targetTopic`, or `targetItem` metadata (legacy data not supported)
+- **Voice input**: Inline textarea integration (no separate button component)
+  - Real-time transcription replaces text from recording start position via `recordingStartPosRef`
+  - Mic button positioned inside textarea with start (Mic icon) / stop (Square icon) states
+  - Auto-focus on recording start/stop for immediate interaction
 
 **Stream (`message-stream.tsx`)**
 - Displays conversation-style learning interactions
@@ -55,17 +60,26 @@ Interactive learning UI components for the adaptive learning system.
 - **Phase skipping**: Alert with skip button visible for all phases except complete
   - Calls `onSkipPhase` callback to mark all items complete
   - Warning text: "Skip this phase if you already know the material"
-- **Current concept display**: Visible during concept-learning/memorization/drawing-connections phases
-  - Shows **ONLY** the current concept (not a list)
-  - Highlighted card with primary border/background
-  - Circular progress indicator (0-100%) showing overall concept mastery
-  - Summary line: "X/Y topics mastered"
-  - **Individual topics section**: List showing each topic with:
-    - Progress bar background: Blue → green gradient (`rgb(59 130 246)` to `rgb(34 197 94)` at 20% opacity) based on comprehension
-    - Icons: mastered (≥0.8, green checkmark), in-progress (blue circle), not started (muted circle)
-    - Topic name with text wrapping
-    - Comprehension percentage on right (10px font)
-  - Due flashcards count (items with nextDuePosition ≤ globalPositionCounter)
+- **Current concept display**:
+  - **Concept-learning + drawing-connections phases**: Shows current concept with topics list
+    - Circular progress indicator (0-100%) showing overall concept mastery
+    - Summary line: "X/Y topics mastered"
+    - **Individual topics section**: List showing each topic with:
+      - Progress bar background: Blue → green gradient based on comprehension
+      - Icons: mastered (≥0.8, green checkmark), in-progress (blue circle), not started (muted circle)
+      - Topic name with text wrapping
+      - Comprehension percentage on right (10px font)
+    - Due flashcards count (items with nextDuePosition ≤ globalPositionCounter)
+  - **Memorization phase**: Shows current concept with memorization items
+    - Fields display: Badge list of fields to remember (from `memorize.fields`)
+    - **Items list** (sorted by comprehension, lowest first):
+      - Background progress bar with blue → green gradient (20% opacity)
+      - Icons: mastered (≥2 successes, green checkmark), in-progress (blue circle), not started (muted)
+      - Item name with comprehension percentage
+      - Scrollable container (max-h-60)
+    - Mastery calculation: Average comprehension across all items
+    - X/Y items mastered counter (mastered = successCount ≥ 2)
+    - **Data validation**: Throws error if concept has no memorization items (data integrity issue)
   - **Mastery animations**: `animate-flash-green`, `animate-mastery-grow`, `animate-mastery-bounce` on progress updates
     - Tracked via refs: `previousMasteryRef`, `animatingConceptsRef`
 - **Phase timeline**: Visual journey through 6 phases (initialization → background-knowledge → concept-learning → memorization → connections → complete)

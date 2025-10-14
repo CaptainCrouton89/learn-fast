@@ -131,30 +131,64 @@ export async function POST(
         }
         break;
 
-      case 'concept-learning':
-        // Mark all topics as mastered for all concepts
-        if (courseData.concepts) {
-          const conceptsProgress: Record<string, any> = {};
-          courseData.concepts.forEach((concept: any) => {
-            const topicProgress: Record<string, any> = {};
-            concept['high-level'].forEach((topic: string) => {
-              topicProgress[topic] = {
-                topicName: topic,
-                currentComprehension: 1.0,
-                attempts: [],
-              };
-            });
-            conceptsProgress[concept.name] = {
-              conceptName: concept.name,
-              topicProgress,
-              itemsProgress: {},
-              specialQuestionsAsked: [],
-              globalPositionCounter: 0,
+      case 'concept-learning': {
+        // Mark only CURRENT concept's topics as mastered (not all concepts)
+        // If transitioning to memorization, also initialize items for the current concept
+        const currentConceptName = progress.current_concept;
+        if (!currentConceptName) {
+          throw new Error('No current concept set during concept-learning phase');
+        }
+
+        if (!courseData.concepts) {
+          throw new Error('No concepts found in course data');
+        }
+
+        // Preserve existing concepts_progress, only update current concept
+        const conceptsProgress = (updatedProgress.concepts_progress as Record<string, any>) || {};
+
+        const currentConceptData = courseData.concepts.find((c: any) => c.name === currentConceptName);
+        if (!currentConceptData) {
+          throw new Error(`Current concept "${currentConceptName}" not found in course data`);
+        }
+
+        // Mark all topics for CURRENT concept as mastered
+        const topicProgress: Record<string, any> = {};
+        currentConceptData['high-level'].forEach((topic: string) => {
+          topicProgress[topic] = {
+            topicName: topic,
+            currentComprehension: 1.0,
+            attempts: [],
+          };
+        });
+
+        // Initialize itemsProgress if transitioning to memorization
+        let itemsProgress: Record<string, any> = {};
+        if (nextPhase === 'memorization') {
+          currentConceptData.memorize.items.forEach((item: string) => {
+            itemsProgress[item] = {
+              itemName: item,
+              attempts: [],
+              successCount: 0,
+              easeFactor: 2.5,
+              interval: 0,
+              lastReviewPosition: -1,
+              nextDuePosition: 0, // Ready to review immediately
             };
           });
-          updatedProgress.concepts_progress = conceptsProgress;
         }
+
+        // Update only the current concept
+        conceptsProgress[currentConceptName] = {
+          conceptName: currentConceptName,
+          topicProgress,
+          itemsProgress,
+          specialQuestionsAsked: [],
+          globalPositionCounter: 0,
+        };
+
+        updatedProgress.concepts_progress = conceptsProgress;
         break;
+      }
 
       case 'memorization':
         // Mark all flashcard items as mastered

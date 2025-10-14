@@ -58,12 +58,16 @@ export async function selectNextQuestion(
       // Otherwise, use SM-2 scheduling
       return selectFlashcardItem(
         concepts_progress![current_concept!],
-        current_concept!
+        current_concept!,
+        course
       );
     }
 
     case 'drawing-connections':
       return generateConnectionScenario(course, progress);
+
+    case 'complete':
+      throw new Error('Course is complete. No more questions available.');
 
     default:
       throw new Error(`Unknown phase: ${current_phase}`);
@@ -691,10 +695,19 @@ async function generateSpecialQuestion(
  */
 function selectFlashcardItem(
   conceptProgress: ConceptProgressTracking,
-  conceptName: string
+  conceptName: string,
+  course: CourseJSON
 ): QuestionData {
   const currentPosition = conceptProgress.globalPositionCounter;
   const itemsProgress = conceptProgress.itemsProgress;
+
+  // Validate that items have been initialized
+  if (!itemsProgress || Object.keys(itemsProgress).length === 0) {
+    throw new Error(
+      `No memorization items initialized for concept "${conceptName}". ` +
+      'Items must be initialized when transitioning to memorization phase.'
+    );
+  }
 
   // Find all items that are due (nextDuePosition ≤ currentPosition)
   const dueItems = Object.entries(itemsProgress)
@@ -727,23 +740,43 @@ function selectFlashcardItem(
     }
 
     const nextItem = nextItems[0];
+
+    // Get fields from course data
+    const concept = course.concepts.find(c => c.name === conceptName);
+    const fields = concept?.memorize.fields || [];
+
+    // Generate template-based question
+    const question = fields.length > 0
+      ? `What can you tell me about ${nextItem.itemName}? Focus on: ${fields.join(', ')}`
+      : `What can you tell me about ${nextItem.itemName}?`;
+
     return {
-      question: `What can you tell me about ${nextItem.itemName}?`,
+      question,
       questionType: 'flashcard',
       concept: conceptName,
       targetItem: nextItem.itemName,
-      fields: [], // Will be filled by prompt system
+      fields,
     };
   }
 
   // Return most overdue item
   const selectedItem = dueItems[0];
+
+  // Get fields from course data
+  const concept = course.concepts.find(c => c.name === conceptName);
+  const fields = concept?.memorize.fields || [];
+
+  // Generate template-based question
+  const question = fields.length > 0
+    ? `What can you tell me about ${selectedItem.itemName}? Focus on: ${fields.join(', ')}`
+    : `What can you tell me about ${selectedItem.itemName}?`;
+
   return {
-    question: `What can you tell me about ${selectedItem.itemName}?`,
+    question,
     questionType: 'flashcard',
     concept: conceptName,
     targetItem: selectedItem.itemName,
-    fields: [], // Will be filled by prompt system
+    fields,
   };
 }
 

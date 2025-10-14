@@ -10,6 +10,7 @@ import {
   BookOpen,
   MessageCircle,
   MessageCircleQuestionMark,
+  Sparkles,
   Trophy,
   User
 } from "lucide-react";
@@ -50,6 +51,13 @@ export type Message =
       score?: number;
       timestamp: Date;
       isStreaming?: boolean;
+    }
+  | {
+      id: string;
+      role: "assistant";
+      type: "intro";
+      content: string;
+      timestamp: Date;
     }
   | {
       id: string;
@@ -352,6 +360,8 @@ export function MessageStream({
 
         {messages.map((message) => {
           switch (message.type) {
+            case "intro":
+              return <IntroMessage key={message.id} message={message} />;
             case "question":
               return (
                 <QuestionMessage
@@ -404,6 +414,42 @@ export function MessageStream({
         />
       )}
     </>
+  );
+}
+
+// ============================================================================
+// Intro Message Component
+// ============================================================================
+
+function IntroMessage({
+  message,
+}: {
+  message: Extract<Message, { type: "intro" }>;
+}) {
+  return (
+    <div className="flex items-start gap-3 animate-fade-in">
+      <div className="flex-shrink-0 mt-1">
+        <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
+          <Sparkles className="h-4 w-4 text-primary" />
+        </div>
+      </div>
+
+      <div className="flex-1 max-w-3xl">
+        <Card className="bg-muted/40 border border-border">
+          <CardContent>
+            <p className="text-sm leading-relaxed text-foreground">
+              {message.content}
+            </p>
+          </CardContent>
+        </Card>
+
+        <div className="mt-1.5 ml-2">
+          <time className="text-xs text-muted-foreground">
+            {formatTimestamp(message.timestamp)}
+          </time>
+        </div>
+      </div>
+    </div>
   );
 }
 

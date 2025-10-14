@@ -7,6 +7,7 @@ import { selectNextQuestion, type RecentAnswerContext } from "@/lib/learning/que
 import { recordFlashcardAttempt } from "@/lib/learning/sm2-scheduler";
 import type { CourseProgress } from "@/types/course";
 import { CourseJSONSchema } from "@/types/course";
+import { calculateStreakUpdate } from "@/types/streak";
 import { createClient } from "@/utils/supabase/server";
 import { openai } from '@ai-sdk/openai';
 import { streamText } from 'ai';
@@ -323,6 +324,68 @@ export async function POST(
                   });
                 }
               }
+            }
+
+            // ============================================================
+            // Update streaks (global + per-course)
+            // ============================================================
+            try {
+              // Get current date in UTC (YYYY-MM-DD format)
+              const today = new Date().toISOString().split('T')[0];
+
+              // Update global streak
+              const { data: existingStreak } = await supabase
+                .from('user_streaks')
+                .select('current_streak, longest_streak, last_activity_date')
+                .eq('user_id', user.id)
+                .single();
+
+              const globalStreakUpdate = calculateStreakUpdate(
+                existingStreak?.last_activity_date ?? null,
+                existingStreak?.current_streak ?? 0,
+                existingStreak?.longest_streak ?? 0
+              );
+
+              if (existingStreak) {
+                // Update existing streak
+                await supabase
+                  .from('user_streaks')
+                  .update({
+                    current_streak: globalStreakUpdate.currentStreak,
+                    longest_streak: globalStreakUpdate.longestStreak,
+                    last_activity_date: globalStreakUpdate.lastActivityDate,
+                  })
+                  .eq('user_id', user.id);
+              } else {
+                // Create new streak record
+                await supabase
+                  .from('user_streaks')
+                  .insert({
+                    user_id: user.id,
+                    current_streak: globalStreakUpdate.currentStreak,
+                    longest_streak: globalStreakUpdate.longestStreak,
+                    last_activity_date: globalStreakUpdate.lastActivityDate,
+                  });
+              }
+
+              // Update per-course streak
+              const courseStreakUpdate = calculateStreakUpdate(
+                progress.last_accessed_at?.split('T')[0] ?? null,
+                (progress as CourseProgress & { current_course_streak?: number }).current_course_streak ?? 0,
+                (progress as CourseProgress & { longest_course_streak?: number }).longest_course_streak ?? 0
+              );
+
+              await supabase
+                .from('course_progress')
+                .update({
+                  current_course_streak: courseStreakUpdate.currentStreak,
+                  longest_course_streak: courseStreakUpdate.longestStreak,
+                })
+                .eq('course_id', courseId)
+                .eq('user_id', user.id);
+            } catch (error) {
+              // Log error but don't block answer processing
+              console.error('Streak update error:', error);
             }
 
             // Update conversation history in session_memory

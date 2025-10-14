@@ -297,6 +297,64 @@ export function ProgressSidebar({
     };
   }, [conceptsData, progress.concepts_progress]);
 
+  // Get current concept with items details (for memorization phase)
+  const currentConceptWithItems = useMemo(() => {
+    const currentConcept = conceptsData.find(c => c.isCurrent);
+    if (!currentConcept) return null;
+
+    // Get concept definition from course
+    const conceptDef = course.concepts.find(c => c.name === currentConcept.name);
+    if (!conceptDef) return null;
+
+    const conceptProgress = progress.concepts_progress?.[currentConcept.name];
+    if (!conceptProgress) return null;
+
+    // Check if concept has memorization items
+    if (!conceptDef.memorize.items || conceptDef.memorize.items.length === 0) {
+      throw new Error(`Concept "${currentConcept.name}" has no memorization items - data integrity issue`);
+    }
+
+    // Map items to their progress with comprehension calculation
+    const itemsWithProgress = conceptDef.memorize.items.map((itemName) => {
+      const itemProgress = conceptProgress.itemsProgress?.[itemName];
+
+      // Calculate average comprehension from attempts
+      let comprehension = 0;
+      if (itemProgress && itemProgress.attempts.length > 0) {
+        comprehension = itemProgress.attempts.reduce(
+          (sum, attempt) => sum + attempt.aiResponse.comprehension, 0
+        ) / itemProgress.attempts.length;
+      }
+
+      // Determine status
+      const ismastered = (itemProgress?.successCount || 0) >= 2;
+      const hasProgress = itemProgress !== undefined;
+
+      return {
+        name: itemName,
+        comprehension,
+        ismastered,
+        hasProgress,
+        successCount: itemProgress?.successCount || 0,
+      };
+    });
+
+    // Sort by comprehension (lowest first) to show items needing work
+    itemsWithProgress.sort((a, b) => a.comprehension - b.comprehension);
+
+    // Calculate mastery stats
+    const masteredCount = itemsWithProgress.filter(item => item.ismastered).length;
+    const totalCount = itemsWithProgress.length;
+
+    return {
+      ...currentConcept,
+      fields: conceptDef.memorize.fields,
+      itemsWithProgress,
+      masteredCount,
+      totalCount,
+    };
+  }, [conceptsData, progress.concepts_progress, course.concepts]);
+
   // Update previous mastery values after render
   useEffect(() => {
     conceptsData.forEach((concept) => {
@@ -440,8 +498,8 @@ export function ProgressSidebar({
             </>
           )}
 
-          {/* Current Concept with Topics */}
-          {(currentPhase === 'concept-learning' || currentPhase === 'memorization' || currentPhase === 'drawing-connections') && currentConceptWithTopics && (
+          {/* Current Concept - Concept Learning & Drawing Connections Phase */}
+          {(currentPhase === 'concept-learning' || currentPhase === 'drawing-connections') && currentConceptWithTopics && (
             <>
               <div className="space-y-3 w-full max-w-full">
                 <h3 className="text-sm font-semibold flex items-center gap-2">
@@ -587,6 +645,91 @@ export function ProgressSidebar({
                           </span>
                           <span className="text-[10px] text-muted-foreground shrink-0 ml-auto">
                             {Math.round(topic.comprehension * 100)}%
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <Separator />
+            </>
+          )}
+
+          {/* Current Concept - Memorization Phase */}
+          {currentPhase === 'memorization' && currentConceptWithItems && (
+            <>
+              <div className="space-y-3 w-full max-w-full">
+                <h3 className="text-sm font-semibold flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4" />
+                  Current Concept
+                </h3>
+
+                {/* Current Concept Card - Simplified for memorization */}
+                <div className="w-full max-w-full p-2 rounded-lg border bg-muted/20 border-muted-foreground/20">
+                  <span className="text-sm font-medium leading-tight text-foreground break-words">
+                    {currentConceptWithItems.name}
+                  </span>
+                </div>
+
+                {/* Memorization Items */}
+                <div className="space-y-2 w-full max-w-full">
+                  <h4 className="text-xs font-semibold text-muted-foreground flex items-center gap-2">
+                    <Target className="h-3 w-3" />
+                    Memorization Items
+                  </h4>
+
+                  {/* Fields display */}
+                  {currentConceptWithItems.fields.length > 0 && (
+                    <div className="space-y-1">
+                      <p className="text-[10px] text-muted-foreground">Fields to Remember:</p>
+                      <div className="flex flex-wrap gap-1">
+                        {currentConceptWithItems.fields.map((field) => (
+                          <Badge key={field} variant="outline" className="text-[10px] px-1.5 py-0 h-4">
+                            {field}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Items List - Scrollable with max height */}
+                  <div className="max-h-60 overflow-y-auto space-y-2 pr-2">
+                    {currentConceptWithItems.itemsWithProgress.map((item) => (
+                      <div
+                        key={item.name}
+                        className="relative overflow-hidden rounded-md text-xs w-full max-w-full"
+                      >
+                        {/* Background progress bar - color transitions from blue to green */}
+                        <div className="absolute inset-0 flex">
+                          <div
+                            className="transition-all duration-500"
+                            style={{
+                              width: `${item.comprehension * 100}%`,
+                              backgroundColor: `rgb(${59 + (34 - 59) * item.comprehension} ${130 + (197 - 130) * item.comprehension} ${246 + (94 - 246) * item.comprehension} / 0.2)`
+                            }}
+                          />
+                          <div className="flex-1 bg-muted/50" />
+                        </div>
+
+                        {/* Content */}
+                        <div className="relative flex items-center gap-2 p-2 min-w-0">
+                          {item.ismastered ? (
+                            <CheckCircle2 className="h-3.5 w-3.5 text-green-500 shrink-0" />
+                          ) : item.hasProgress ? (
+                            <Circle className="h-3.5 w-3.5 text-primary shrink-0" />
+                          ) : (
+                            <Circle className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                          )}
+                          <span className={cn(
+                            "flex-1 min-w-0 break-words",
+                            item.ismastered && "text-green-700 dark:text-green-400 font-medium",
+                            !item.hasProgress && "text-muted-foreground"
+                          )}>
+                            {item.name}
+                          </span>
+                          <span className="text-[10px] text-muted-foreground shrink-0 ml-auto">
+                            {Math.round(item.comprehension * 100)}%
                           </span>
                         </div>
                       </div>

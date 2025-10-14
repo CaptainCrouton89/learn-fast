@@ -7,10 +7,10 @@ import { useSpeechToText } from "@/hooks/useSpeechToText";
 import type { QuestionData } from "@/lib/learning/types";
 import { useCourseMetadata, useCourseProgress, useNextQuestion } from "@/lib/swr/hooks";
 import type { ConceptProgressTracking } from "@/types/course";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle, Loader2, ArrowUp, Mic, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MessageStream, type Message } from "./message-stream";
-import { VoiceRecordingButton } from "./voice-recording-button";
+import { cn } from "@/lib/utils";
 
 interface LearningCanvasProps {
   courseId: string;
@@ -53,15 +53,19 @@ function convertSessionMemoryToMessages(
 
       if (isQuestion) {
         // Determine question type from message metadata
-        // Background knowledge questions have targetBackgroundTerm, concept questions have targetTopic
+        // Background knowledge questions have targetBackgroundTerm
+        // Concept questions have targetTopic
+        // Flashcard questions have targetItem
         const targetBackgroundTerm = (msg as { targetBackgroundTerm?: string }).targetBackgroundTerm;
         const targetTopic = (msg as { targetTopic?: string }).targetTopic;
+        const targetItem = (msg as { targetItem?: string }).targetItem;
         const isBackgroundKnowledge = !!targetBackgroundTerm;
+        const isFlashcard = !!targetItem;
 
         // Strict validation: Legacy session_memory without metadata is not supported
-        if (!targetBackgroundTerm && !targetTopic) {
+        if (!targetBackgroundTerm && !targetTopic && !targetItem) {
           throw new Error(
-            'Invalid session_memory: Question messages must have either targetBackgroundTerm or targetTopic. ' +
+            'Invalid session_memory: Question messages must have either targetBackgroundTerm, targetTopic, or targetItem. ' +
             'Your session data is from an older version. Please delete this course progress and restart the learning session.'
           );
         }
@@ -79,6 +83,14 @@ function convertSessionMemoryToMessages(
                 questionType: "background-knowledge" as const,
                 targetBackgroundTerm: targetBackgroundTerm!,
                 backgroundType: "vocabulary" as const, // Default, actual type not stored in history
+              }
+            : isFlashcard
+            ? {
+                question: msg.content,
+                questionType: "flashcard" as const,
+                targetItem: targetItem!,
+                concept: undefined, // Will fall back to currentConcept prop during validation
+                fields: (msg as { fields?: string[] }).fields || [],
               }
             : {
                 question: msg.content,
@@ -137,6 +149,7 @@ export function LearningCanvas({
   const [currentQuestion, setCurrentQuestion] = useState<QuestionData | null>(null);
   const [shouldFetchQuestion, setShouldFetchQuestion] = useState(false);
   const recordingStartPosRef = useRef<number | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // SWR hook for question fetching (prevents React Strict Mode double-firing)
   const { question: nextQuestion, isLoading: isLoadingQuestion, isError: questionError, mutate: mutateQuestion } = useNextQuestion(courseId, shouldFetchQuestion);
@@ -167,6 +180,8 @@ export function LearningCanvas({
   const handleStartRecording = () => {
     recordingStartPosRef.current = answer.length;
     startRecording();
+    // Focus the textarea so user can see where the text will appear
+    textareaRef.current?.focus();
   };
 
   const handleStopRecording = async () => {
@@ -174,6 +189,8 @@ export function LearningCanvas({
     await stopRecording();
     // Only clear recording position after all transcripts are received
     recordingStartPosRef.current = null;
+    // Focus the textarea so user can immediately hit Enter to submit
+    textareaRef.current?.focus();
   };
 
   // ============================================================================
@@ -209,6 +226,7 @@ export function LearningCanvas({
         throw new Error("No progress data available");
       }
 
+      let hasHistory = false;
 
       // Convert session_memory to messages
       if (progress.session_memory?.messages) {
@@ -216,10 +234,11 @@ export function LearningCanvas({
           progress.session_memory.messages
         );
 
-        setMessages(historyMessages);
-
-        // Check if we already have an unanswered question
         if (historyMessages.length > 0) {
+          hasHistory = true;
+          setMessages(historyMessages);
+
+          // Check if we already have an unanswered question
           const lastMessage = historyMessages[historyMessages.length - 1];
 
           // If last message is a question (not followed by an answer), restore it
@@ -244,6 +263,19 @@ export function LearningCanvas({
             }
           }
         }
+      }
+
+      if (!hasHistory) {
+        const introMessage: Message = {
+          id: `intro-${Date.now()}`,
+          role: "assistant",
+          type: "intro",
+          content:
+            "Glad you're here! You'll learn fastest by taking a swing at each question and hitting 'I'll know' whenever you're unsure. It's totally fine to admit you don't have it yet—we'll step in with the help you need.",
+          timestamp: new Date(),
+        };
+
+        setMessages([introMessage]);
       }
 
       // If no pending question in history, trigger SWR fetch
@@ -971,65 +1003,77 @@ export function LearningCanvas({
 
       {/* Answer input - fixed at bottom */}
       <div className="border-t p-4 bg-background">
-        <Textarea
-          value={answer}
-          onChange={(e) => setAnswer(e.target.value)}
-          placeholder={currentQuestion ? "Type your answer here..." : "Loading question..."}
-          className="min-h-[120px] resize-none mb-3"
-          disabled={!currentQuestion}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && answer.trim() && !isSubmitting && currentQuestion) {
-              e.preventDefault();
-              handleSubmitAnswer();
-            }
-          }}
-        />
+        <div
+          className="relative flex items-start gap-2 rounded-3xl px-4 py-2 bg-background border shadow-none focus-within:ring-2 focus-within:ring-primary cursor-text"
+          onClick={() => textareaRef.current?.focus()}
+        >
+          <div className="flex-1 flex items-center min-h-[32px] cursor-text" onClick={() => textareaRef.current?.focus()}>
+            <Textarea
+              ref={textareaRef}
+              value={answer}
+              onChange={(e) => setAnswer(e.target.value)}
+              placeholder={currentQuestion ? "Type your answer here..." : "Loading question..."}
+              className="w-full resize-none border-0 bg-transparent p-0 focus-visible:ring-0 focus-visible:ring-offset-0 min-h-[24px] max-h-[144px] overflow-y-auto outline-none shadow-none rounded-none cursor-text"
+              rows={1}
+              disabled={!currentQuestion}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && answer.trim() && !isSubmitting && currentQuestion) {
+                  e.preventDefault();
+                  handleSubmitAnswer();
+                }
+              }}
+              onInput={(e) => {
+                const target = e.target as HTMLTextAreaElement;
+                target.style.height = 'auto';
+                target.style.height = `${Math.min(target.scrollHeight, 144)}px`;
+              }}
+            />
+          </div>
 
-        <div className="flex items-center gap-2">
-          <Button
-            onClick={handleSubmitAnswer}
-            disabled={!answer.trim() || isSubmitting || !currentQuestion}
-            className="flex-1"
-          >
-            {isSubmitting ? (
-              <>
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                Evaluating...
-              </>
-            ) : (
-              "Submit Answer"
-            )}
-          </Button>
+          <div className="flex gap-2 self-end pb-0.5 cursor-default">
+            {/* Voice recording button */}
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className={cn(
+                "h-8 w-8 rounded-full flex-shrink-0",
+                speechState.isRecording && "bg-red-500 hover:bg-red-600 text-white animate-pulse"
+              )}
+              onClick={() => {
+                if (speechState.isRecording) {
+                  handleStopRecording();
+                } else {
+                  handleStartRecording();
+                }
+              }}
+              disabled={isSubmitting || !currentQuestion || !speechState.isSupported || speechState.isConnecting || speechState.isFinalizing}
+            >
+              {speechState.isConnecting || speechState.isFinalizing ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : speechState.isRecording ? (
+                <Square className="h-4 w-4" />
+              ) : (
+                <Mic className="h-4 w-4" />
+              )}
+            </Button>
 
-          <VoiceRecordingButton
-            isRecording={speechState.isRecording}
-            isConnecting={speechState.isConnecting}
-            isFinalizing={speechState.isFinalizing}
-            onStartRecording={handleStartRecording}
-            onStopRecording={handleStopRecording}
-            disabled={isSubmitting || !currentQuestion || !speechState.isSupported}
-          />
-
-          <Button
-            variant="outline"
-            onClick={handleSkip}
-            disabled={isSubmitting || !currentQuestion}
-          >
-            Skip
-          </Button>
-
-          <Button
-            variant="outline"
-            onClick={handleIDontKnow}
-            disabled={isSubmitting || !currentQuestion}
-          >
-            I Don&apos;t Know
-          </Button>
+            {/* Submit button */}
+            <Button
+              type="submit"
+              size="icon"
+              className="h-8 w-8 rounded-full flex-shrink-0"
+              onClick={handleSubmitAnswer}
+              disabled={!answer.trim() || isSubmitting || !currentQuestion}
+            >
+              {isSubmitting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ArrowUp className="h-4 w-4" />
+              )}
+            </Button>
+          </div>
         </div>
-
-        <p className="text-xs text-muted-foreground text-center mt-2">
-          Press Enter to submit · Shift+Enter for new line
-        </p>
       </div>
     </div>
   );

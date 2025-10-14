@@ -285,6 +285,14 @@ export async function GET(
     console.error("Get question error:", error);
 
     if (error instanceof Error) {
+      // Handle course completion specially
+      if (error.message.includes('Course is complete')) {
+        return NextResponse.json({
+          error: error.message,
+          isComplete: true
+        }, { status: 200 });
+      }
+
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
